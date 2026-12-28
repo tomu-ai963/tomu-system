@@ -389,6 +389,8 @@ input[type="range"] {
 @keyframes pulse { 0%,100%{opacity:1;transform:scale(1)} 50%{opacity:0.4;transform:scale(0.8)} }
 
 /* ── 固定ボタン ───────────────────────── */
+/* ログイン中の表示が固定ボタンの下に隠れないようにする */
+#tomu-user-badge.tomu-badge-in-page { margin-bottom: 96px; }
 .btn-save {
   position: fixed;
   bottom: 16px;

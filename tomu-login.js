@@ -247,35 +247,91 @@
     }
     .tomu-plan-disabled .tomu-plan-price { color: #aaa; }
 
-    /* ログイン済みバッジ */
+    /* ログイン中の表示（入力欄に重ならないよう、画面下部には固定しない） */
     #tomu-user-badge {
       display: none;
-      position: fixed;
-      bottom: 20px; right: 20px;
-      z-index: 9000;
+      position: relative;
+      font-family: 'Noto Sans JP', sans-serif;
+      letter-spacing: normal;
+    }
+    #tomu-user-badge.active { display: block; }
+    /* 共通ヘッダーがある画面: 上部バーの右端 */
+    #tomu-user-badge.tomu-badge-in-header { margin-left: auto; }
+    /* 共通ヘッダーがない画面: ページの末尾（スクロールに追従しない） */
+    #tomu-user-badge.tomu-badge-in-page {
+      width: 100%;
+      flex-shrink: 0;
+      grid-column: 1 / -1;
+      padding: 12px 0;
+      text-align: center;
+    }
+    #tomu-badge-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      width: auto;
+      height: 44px;
+      margin: 0;
+      padding: 0 16px;
+      background: none;
+      border: none;
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 400;
+      line-height: 1;
+      color: #eee6d8;
+      white-space: nowrap;
+      cursor: pointer;
+    }
+    .tomu-badge-in-page #tomu-badge-btn {
       background: #f7f3ee;
       border: 1px solid #ddd5c8;
       border-radius: 40px;
-      padding: 8px 14px 8px 10px;
-      font-family: 'Noto Sans JP', sans-serif;
-      font-size: 0.7rem;
-      font-weight: 300;
-      color: #8a7e72;
-      align-items: center;
-      gap: 8px;
-      box-shadow: 0 4px 16px rgba(26,22,18,0.08);
-      cursor: pointer;
-      opacity: 1;
-      transition: opacity .3s, border-color .2s, transform .3s;
+      color: #6b6055;
     }
-    #tomu-user-badge.active { display: flex; }
-    #tomu-user-badge.tomu-badge-dim { opacity: 0.4; }
-    #tomu-user-badge.tomu-badge-hidden { opacity: 0; pointer-events: none; transform: translateY(6px); }
-    #tomu-user-badge:hover,
-    #tomu-user-badge:focus-within { opacity: 1 !important; border-color: #b87333; }
     #tomu-user-badge .tomu-badge-dot {
       width: 6px; height: 6px; border-radius: 50%;
       background: #7a9e7e; flex-shrink: 0;
+    }
+    #tomu-badge-menu {
+      position: absolute;
+      top: 100%; right: 8px;
+      z-index: 1;
+      width: max-content;
+      max-width: calc(100vw - 16px);
+      padding: 14px 16px;
+      background: #f7f3ee;
+      border: 1px solid #ddd5c8;
+      border-radius: 12px;
+      box-shadow: 0 8px 24px rgba(26,22,18,0.2);
+      box-sizing: border-box;
+      text-align: left;
+    }
+    #tomu-badge-menu[hidden] { display: none; }
+    .tomu-badge-in-page #tomu-badge-menu {
+      top: auto; bottom: 100%; right: auto; left: 50%;
+      transform: translateX(-50%);
+      z-index: 9000;
+    }
+    #tomu-badge-label {
+      font-size: 12px;
+      line-height: 1.6;
+      color: #6b6055;
+      overflow-wrap: anywhere;
+    }
+    #tomu-badge-logout {
+      display: block;
+      width: 100%;
+      min-height: 44px;
+      margin: 10px 0 0;
+      padding: 0 16px;
+      background: #fff;
+      border: 1px solid #ddd5c8;
+      border-radius: 10px;
+      font-family: inherit;
+      font-size: 13px;
+      color: #c0392b;
+      cursor: pointer;
     }
 
     body.tomu-locked .tomu-lockable {
@@ -317,9 +373,28 @@
 
   const badge = document.createElement('div');
   badge.id = 'tomu-user-badge';
-  badge.innerHTML = `<span class="tomu-badge-dot"></span><span id="tomu-badge-label"></span>`;
-  badge.title = 'クリックでログアウト';
-  document.body.appendChild(badge);
+  badge.innerHTML = `
+    <button type="button" id="tomu-badge-btn" aria-expanded="false" aria-controls="tomu-badge-menu">
+      <span class="tomu-badge-dot"></span>ログイン中<span aria-hidden="true">▾</span>
+    </button>
+    <div id="tomu-badge-menu" hidden>
+      <div id="tomu-badge-label"></div>
+      <button type="button" id="tomu-badge-logout">ログアウト</button>
+    </div>
+  `;
+
+  function setBadgeMenuOpen(open) {
+    document.getElementById('tomu-badge-menu').hidden = !open;
+    document.getElementById('tomu-badge-btn').setAttribute('aria-expanded', String(open));
+  }
+
+  // 共通ヘッダー（common/header.js）は後から差し込まれることがあるため、表示する時点で置き場所を決める
+  function placeBadge() {
+    const header = document.getElementById('tomu-global-header');
+    badge.classList.toggle('tomu-badge-in-header', !!header);
+    badge.classList.toggle('tomu-badge-in-page', !header);
+    (header || document.body).appendChild(badge);
+  }
 
   // ============================================================
   // プランボタンを動的生成（必要プラン以上を強調）
@@ -399,6 +474,7 @@
     },
 
     showBadge(email, plan) {
+      placeBadge();
       const label = document.getElementById('tomu-badge-label');
       const planText = plan ? ` | ${plan.toUpperCase()}プラン` : '';
       if (label) label.textContent = email + planText;
@@ -413,6 +489,7 @@
         fetch(WORKER_URL + 'api/auth/logout', { method: 'POST' }).catch(() => {});
       }
       this._clear();
+      setBadgeMenuOpen(false);
       badge.classList.remove('active');
       const navLogout = document.getElementById('tomu-nav-logout');
       if (navLogout) navLogout.style.display = 'none';
@@ -567,7 +644,19 @@
     if (e.key === 'Enter') document.getElementById('tomu-auth-btn').click();
   });
 
-  badge.addEventListener('click', () => {
+  badge.addEventListener('click', (e) => {
+    if (e.target.closest('#tomu-badge-btn')) {
+      setBadgeMenuOpen(document.getElementById('tomu-badge-menu').hidden);
+    }
+  });
+  document.addEventListener('click', (e) => {
+    if (!badge.contains(e.target)) setBadgeMenuOpen(false);
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') setBadgeMenuOpen(false);
+  });
+
+  badge.querySelector('#tomu-badge-logout').addEventListener('click', () => {
     if (confirm('ログアウトしますか？')) {
       TomuAuth.logout();
     }
@@ -581,29 +670,6 @@
       }
     });
   }
-
-  // ============================================================
-  // バッジ挙動：フォーカス時非表示・スクロール中透過
-  // ============================================================
-  document.addEventListener('focusin', (e) => {
-    if (e.target.matches('input, textarea, select')) {
-      badge.classList.add('tomu-badge-hidden');
-    }
-  });
-  document.addEventListener('focusout', (e) => {
-    if (e.target.matches('input, textarea, select')) {
-      badge.classList.remove('tomu-badge-hidden');
-    }
-  });
-
-  let scrollTimer = null;
-  window.addEventListener('scroll', () => {
-    badge.classList.add('tomu-badge-dim');
-    clearTimeout(scrollTimer);
-    scrollTimer = setTimeout(() => badge.classList.remove('tomu-badge-dim'), 800);
-  }, { passive: true });
-
-  badge.addEventListener('touchstart', () => badge.classList.remove('tomu-badge-dim'), { passive: true });
 
   // ============================================================
   // 初期化 & グローバル公開
