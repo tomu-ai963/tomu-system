@@ -1538,8 +1538,8 @@ footer {
 
   function renderDetail(cont, thread) {
     const email = getEmail();
-    const admin = checkAdmin(email);
-    const canDel = admin || thread.authorEmail === email;
+    // メールは伏せ字で届くので、削除できるかは Worker の判定に従う
+    const canDel = !!thread.canDelete;
 
     let html = `<div class="board-post-body">${esc(thread.body)}</div>`;
     if (canDel) html += `<button class="board-del-btn" data-del="${esc(thread.id)}">このスレッドを削除</button>`;

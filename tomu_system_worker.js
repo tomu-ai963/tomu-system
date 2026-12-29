@@ -48,6 +48,19 @@ function isAdmin(email) {
   return !!email && ADMIN_EMAILS.indexOf(email.toLowerCase()) !== -1;
 }
 
+// 掲示板の投稿者名。閲覧はログイン不要なので、メールは伏せ字にしてから返す
+function maskEmail(email) {
+  if (!email) return "";
+  var at = email.indexOf("@");
+  return (at > 1 ? email.slice(0, 2) : email.slice(0, 1)) + "***" + email.slice(at);
+}
+function maskAuthor(post) {
+  return Object.assign({}, post, { authorEmail: maskEmail(post.authorEmail) });
+}
+function canDeleteThread(email, thread) {
+  return !!email && (isAdmin(email) || thread.authorEmail === email);
+}
+
 var DAILY_LIMITS = { light: 50, standard: 200, full: 500 };
 var PLAN_RANK = { light: 1, standard: 2, full: 3 };
 
@@ -1742,7 +1755,7 @@ async function handleRequest(request, env) {
       var bIdxStr = await env.SUBSCRIPTIONS.get("board:index");
       var bList = bIdxStr ? JSON.parse(bIdxStr) : [];
       if (bCat !== "all") bList = bList.filter(function(t) { return t.category === bCat; });
-      return jsonRes({ threads: bList }, 200, corsH);
+      return jsonRes({ threads: bList.map(maskAuthor) }, 200, corsH);
     } catch (err) {
       return jsonRes({ error: "Failed to load board", detail: err.message }, 500, corsH);
     }
@@ -1754,7 +1767,11 @@ async function handleRequest(request, env) {
     try {
       var bgStr = await env.SUBSCRIPTIONS.get("board:thread:" + bgId);
       if (!bgStr) return jsonRes({ error: "not_found" }, 404, corsH);
-      return jsonRes({ thread: JSON.parse(bgStr) }, 200, corsH);
+      var bgRaw = JSON.parse(bgStr);
+      var bgThread = maskAuthor(bgRaw);
+      bgThread.replies = (bgRaw.replies || []).map(maskAuthor);
+      bgThread.canDelete = canDeleteThread(authEmail, bgRaw);
+      return jsonRes({ thread: bgThread }, 200, corsH);
     } catch (err) {
       return jsonRes({ error: "Failed to load thread", detail: err.message }, 500, corsH);
     }
@@ -1836,7 +1853,7 @@ async function handleRequest(request, env) {
       var bdThreadStr = await env.SUBSCRIPTIONS.get("board:thread:" + bdId);
       if (!bdThreadStr) return jsonRes({ error: "not_found" }, 404, corsH);
       var bdThread = JSON.parse(bdThreadStr);
-      if (!isAdmin(bdEmail) && bdThread.authorEmail !== bdEmail) {
+      if (!canDeleteThread(bdEmail, bdThread)) {
         return jsonRes({ error: "forbidden" }, 403, corsH);
       }
       await env.SUBSCRIPTIONS.delete("board:thread:" + bdId);
@@ -1939,7 +1956,8 @@ async function handleRequest(request, env) {
     return handleOauthToken(request, env, OAUTH_CORS);
   }
 
-  if (request.method !== "POST") {
+  // PUT は夢日記の保存だけ。処理は下の PUT /api/dreams にある
+  if (request.method !== "POST" && !(request.method === "PUT" && url.pathname === "/api/dreams")) {
     return jsonRes({ error: "Method not allowed" }, 405, corsH);
   }
 

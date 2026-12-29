@@ -79,13 +79,25 @@ test('夢日記: 自分の分だけを読み、1件ずつ消せる', async () =>
   assert.deepEqual(env.SUBSCRIPTIONS.json('dreams:other@example.com'), [{ id: 1 }]);
 });
 
-// 不具合: 「POST 以外は 405」の判定が PUT /api/dreams の処理より前にあり、保存まで届かない。
-// 直すときはこのテストを「保存できる」に書き換える。
-test('現状の動作: 夢日記の保存（PUT）は 405 になり、保存されない', async () => {
-  const env = loggedIn('full');
-  const res = await call(env, 'PUT', '/api/dreams', { body: { entry: { id: 1 } } });
-  assert.deepEqual([res.status, res.json.error], [405, 'Method not allowed']);
-  assert.deepEqual(env.SUBSCRIPTIONS.keys('dreams:'), []);
+test('夢日記: 自分の分として保存し、新しい順に30件まで持つ', async () => {
+  const old = Array.from({ length: 30 }, (_, i) => ({ id: i + 1 }));
+  const env = loggedIn('standard', { kv: { ['dreams:' + USER]: JSON.stringify(old) } });
+  const put = (entry) => call(env, 'PUT', '/api/dreams', { body: { userId: 'other@example.com', entry } });
+  const saved = await put({ id: 99 });
+  assert.equal(saved.status, 200);
+  assert.deepEqual([saved.json.entries.length, saved.json.entries[0].id, saved.json.entries[29].id], [30, 99, 29]);
+  assert.deepEqual(env.SUBSCRIPTIONS.keys('dreams:'), ['dreams:' + USER]);
+
+  await put({ id: 99, text: '直した' });
+  const list = (await call(env, 'GET', '/api/dreams')).json.entries;
+  assert.deepEqual(list.filter((e) => e.id === 99), [{ id: 99, text: '直した' }]);
+  assert.equal((await put(undefined)).status, 400);
+});
+
+test('夢日記以外の PUT は 405 のまま', async () => {
+  for (const p of ['/', '/api/chat', '/api/board', '/api/history']) {
+    assert.equal((await call(loggedIn('full'), 'PUT', p, { body: {} })).status, 405, p);
+  }
 });
 
 test('履歴: Supabase への問い合わせは自分のメールで絞る', async () => {
@@ -122,6 +134,23 @@ test('掲示板: 投稿 → 一覧 → 返信 → 削除', async () => {
   assert.equal((await call(env, 'DELETE', '/api/board/' + id)).status, 200);
   assert.deepEqual(await list(), []);
   assert.equal((await call(env, 'GET', '/api/board/' + id, { auth: false })).status, 404);
+});
+
+test('掲示板: 閲覧では投稿者のメールを伏せ、削除できるかどうかを返す', async () => {
+  const other = 'other@example.com';
+  const thread = { id: 't1', title: 'a', body: 'b', authorEmail: USER, replies: [{ id: 'r', body: 'c', authorEmail: other }] };
+  const kv = { 'board:thread:t1': JSON.stringify(thread), 'board:index': JSON.stringify([{ id: 't1', authorEmail: USER }]) };
+  const get = (email, path, auth = true) => call(loggedIn('light', { email, kv }), 'GET', path, { auth });
+
+  for (const [email, auth, canDelete] of [[USER, true, true], [ADMIN, true, true], [other, true, false], [USER, false, false]]) {
+    const detail = await get(email, '/api/board/t1', auth);
+    assert.equal(detail.json.thread.canDelete, canDelete, email + auth);
+    assert.equal(detail.json.thread.authorEmail, 'us***@example.com');
+    assert.equal(detail.json.thread.replies[0].authorEmail, 'ot***@example.com');
+    const list = await get(email, '/api/board', auth);
+    assert.equal(list.json.threads[0].authorEmail, 'us***@example.com');
+    for (const raw of [USER, other]) assert.ok(!(detail.text + list.text).includes(raw));
+  }
 });
 
 test('掲示板: 他人の投稿は消せない。お知らせと全件削除は管理者だけ', async () => {

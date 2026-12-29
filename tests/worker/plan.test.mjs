@@ -23,6 +23,7 @@ const ROUTES = [
   { method: 'GET', path: '/api/vision-board/board', need: 'standard' },
   { method: 'POST', path: '/api/vision-board/board', body: { board: { cards: [] } }, need: 'standard' },
   { method: 'GET', path: '/api/dreams', need: 'standard' },
+  { method: 'PUT', path: '/api/dreams', body: { entry: { id: 1 } }, need: 'standard' },
   { method: 'DELETE', path: '/api/dreams?id=1', need: 'standard' },
   { method: 'GET', path: '/api/history', need: 'full' },
   { method: 'POST', path: '/api/history', body: { app_id: 'a', session_data: {} }, need: 'full' },
