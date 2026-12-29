@@ -24,9 +24,6 @@ export async function handleHairSim({ request, env, corsH, authEmail }) {
 
     console.log("[hair-sim] image:", hairImage ? hairImage.size + "bytes" : "null");
     console.log("[hair-sim] mask:", hairMask ? hairMask.size + "bytes" : "null");
-    console.log("[hair-sim] length:", hairLength || "empty");
-    console.log("[hair-sim] texture:", hairTexture || "empty");
-    console.log("[hair-sim] color:", hairColor || "empty");
 
     if (!hairImage || (!hairLength && !hairTexture)) {
       return jsonRes({
@@ -56,8 +53,6 @@ export async function handleHairSim({ request, env, corsH, authEmail }) {
       "Only the hair region above the forehead should change. " +
       "Output must look like the identical person after a hair salon visit.";
 
-    console.log("[hair-sim] prompt:", hairPrompt);
-
     var hairBuf = await hairImage.arrayBuffer();
     var hairBlob = new Blob([new Uint8Array(hairBuf)], { type: "image/png" });
 
@@ -82,8 +77,8 @@ export async function handleHairSim({ request, env, corsH, authEmail }) {
     });
 
     var oaiData = await oaiRes.json();
-    console.log("[hair-sim] OpenAI status:", oaiRes.status);
-    console.log('[hair-sim] oaiData:', JSON.stringify(oaiData));
+    // 応答には加工後の顔写真が入るので、中身はログに出さない（利用者が書いた指定も同じ）
+    console.log("[hair-sim] OpenAI status:", oaiRes.status, oaiData.error ? "code=" + (oaiData.error.code || oaiData.error.type || "unknown") : "ok");
 
     if (oaiData.error) {
       return jsonRes({

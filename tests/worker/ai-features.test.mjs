@@ -106,6 +106,20 @@ test('ヘアーシミュレーター: 画像と指定を OpenAI に渡し、base
   assert.equal((await send({ image, length: 'x' }, loggedIn('standard', { extra: { OPENAI_API_KEY: undefined } }))).status, 500);
 });
 
+test('ヘアーシミュレーター: 写真と利用者の入力をログに出さない', async (t) => {
+  const logs = [];
+  for (const m of ['log', 'error', 'warn']) t.mock.method(console, m, (...a) => logs.push(a.join(' ')));
+  const send = () => call(loggedIn('standard'), 'POST', '/hair-sim', { body: formOf({ image: file('image/png', 'a.png'), length: 'ひみつの長さ', color: 'ひみつの色', customPrompt: 'ひみつの指定' }) });
+  stubFetch(() => Response.json({ data: [{ b64_json: PNG }] }));
+  assert.equal((await send()).status, 200);
+  stubFetch(() => Response.json({ error: { message: 'ひみつの指定は不可', code: 'moderation_blocked' } }, { status: 400 }));
+  assert.equal((await send()).status, 400);
+  const all = logs.join('\n');
+  assert.ok(!all.includes(PNG) && !all.includes('ひみつ') && !all.includes('taro@'), all);
+  assert.match(all, /OpenAI status: 200 ok/);
+  assert.match(all, /OpenAI status: 400 code=moderation_blocked/);
+});
+
 test('ビジョンボード: 画像を R2 に置き、ログインなしで読める', async () => {
   const VISION_R2 = new FakeR2();
   const env = loggedIn('standard', { extra: { VISION_R2 } });
