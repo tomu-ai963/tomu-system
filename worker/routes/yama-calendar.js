@@ -1,4 +1,4 @@
-import { SONNET_EFFORT, wantsNotice, displayText } from "../lib/anthropic.js";
+import { SONNET_MODEL, SONNET_EFFORT, wantsNotice, displayText } from "../lib/anthropic.js";
 import { jsonRes } from "../lib/http.js";
 import { checkPlanAndCount } from "../lib/plan.js";
 
@@ -109,7 +109,7 @@ export async function handleYamaCalendar(reqBody, corsH, env, authEmail) {
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        model: "claude-sonnet-5-5",
+        model: SONNET_MODEL,
         max_tokens: 1024,
         output_config: { effort: SONNET_EFFORT },
         system: "あなたは山暮らしの農作業アドバイザーです。\n月齢・旧暦の吉日と、ユーザーのGoogleカレンダーの予定を組み合わせて、\n今月の農作業タイミングを具体的に提案してください。\n豪雪地帯・高標高の山林環境を考慮し、キノコの原木栽培・山仕事に特化したアドバイスを含めること。\n出力は日本語で、見やすくまとめてください。",

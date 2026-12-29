@@ -13,6 +13,7 @@ const ROUTES = [
   { method: 'POST', path: '/', body: { appType: 'praise', input: 'x' }, need: 'light', counted: true },
   { method: 'POST', path: '/api/chat', body: { system: 's', messages }, need: 'standard', counted: true },
   { method: 'POST', path: '/flyer-scan', body: { image: 'AA' }, need: 'standard', counted: true },
+  { method: 'POST', path: '/coord-ai', body: { images: [{ data: 'AA' }], situation: 'x' }, need: 'standard', counted: true },
   { method: 'POST', path: '/hair-sim', body: {}, need: 'standard', counted: true },
   { method: 'POST', path: '/api/plant-diagnose', body: { messages }, need: 'standard', counted: true },
   { method: 'POST', path: '/api/yama-calendar', body: {}, need: 'standard', counted: true },

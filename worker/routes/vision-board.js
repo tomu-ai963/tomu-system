@@ -1,4 +1,4 @@
-import { SONNET_EFFORT, extractText, wantsNotice, displayText } from "../lib/anthropic.js";
+import { SONNET_MODEL, SONNET_EFFORT, extractText, wantsNotice, displayText } from "../lib/anthropic.js";
 import { jsonRes } from "../lib/http.js";
 import { planMeetsRequirement, checkPlanAndCount } from "../lib/plan.js";
 
@@ -146,7 +146,7 @@ export async function handleVisionBoardChat({ env, corsH, authEmail, body }) {
         "anthropic-version": "2023-06-01",
       },
       body: JSON.stringify({
-        model: "claude-sonnet-5-5",
+        model: SONNET_MODEL,
         max_tokens: vbChatMaxTokens,
         output_config: { effort: SONNET_EFFORT },
         system: vbChatSystem,

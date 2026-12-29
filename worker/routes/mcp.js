@@ -1,4 +1,4 @@
-import { SONNET_EFFORT, displayText } from "../lib/anthropic.js";
+import { SONNET_MODEL, SONNET_EFFORT, displayText } from "../lib/anthropic.js";
 import { OAUTH_CORS } from "../lib/http.js";
 import { timingSafeEqual, mcpFingerprintMatches } from "../lib/mcp-token.js";
 import { oauthIssuer, oauthGetJson } from "./oauth.js";
@@ -124,7 +124,7 @@ async function callMcpTool(name, args, env) {
         "anthropic-version": "2023-06-01",
       },
       body: JSON.stringify({
-        model: "claude-sonnet-5-5",
+        model: SONNET_MODEL,
         max_tokens: MCP_MAX_TOKENS[name] || 800,
         output_config: { effort: SONNET_EFFORT },
         system: systemPrompt,

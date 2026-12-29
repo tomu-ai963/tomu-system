@@ -8,7 +8,7 @@
 ```
 coord-ai/
 ├── index.html          # フロントエンド（HTML/CSS/JS 完結）
-├── worker-addition.js  # Cloudflare Worker 追加コード
+├── worker.js / worker-addition.js  # 以前の下書き（未使用）
 └── README.md           # このファイル
 ```
 
@@ -26,50 +26,22 @@ git push origin main
 
 ---
 
-## Worker へのマージ手順
+## Worker
 
-### 1. 既存 Worker コードを取得
+処理は `worker/routes/coord-ai.js`、振り分けは `tomu_system_worker.js`。モデルは `worker/lib/anthropic.js` の `SONNET_MODEL`（Standard アプリ共通）。
+デプロイはリポジトリ直下で `npx wrangler deploy`。
 
-ローカルの `src/index.js`（または wrangler.toml で指定した main ファイル）を確認する。
-
-### 2. コードをマージ
-
-Worker の fetch ハンドラ内（他のルート分岐と同じ場所）に追加：
-
-```javascript
-// ルーティング追加（既存の if ブロックと同列に）
-if (url.pathname === '/coord-ai') return handleCoordAI(request, env);
-```
-
-さらにファイル末尾に `worker-addition.js` の内容（`handleCoordAI` 関数と `COORD_AI_CORS_HEADERS`）をコピー。
-
-### 3. wrangler でデプロイ
-
-```bash
-wrangler deploy
-```
-
-※ `wrangler.toml` に `name = "orange-sound-354b"` が設定されていること
+`worker.js` と `worker-addition.js` は以前の下書きで、使っていない。
 
 ---
 
 ## 動作確認
 
-### Worker エンドポイントの確認
+### 自動テスト
 
 ```bash
-curl -s -X POST \
-  -H "Content-Type: application/json" \
-  -d '{
-    "images": [{"category":"tops","data":"<base64>","mediaType":"image/jpeg"}],
-    "situation": "友人とランチ",
-    "season": "春",
-    "weather": "晴れ"
-  }' \
-  https://orange-sound-354b.inverted-triangle-leef.workers.dev/coord-ai
+node --test "tests/worker/*.test.mjs"
 ```
-
-正常なら `{"advice": "..."}` が返る。
 
 ### フロントエンドの確認
 
@@ -83,7 +55,7 @@ curl -s -X POST \
 
 ## API 仕様
 
-**エンドポイント:** `POST /coord-ai`
+**エンドポイント:** `POST /coord-ai`（`Authorization: Bearer` のセッションと Standard 以上のプランが必要。写真は最大10枚）
 
 **リクエスト:**
 ```json

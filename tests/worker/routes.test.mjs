@@ -13,7 +13,7 @@ test('/api/chat: Sonnet を effort low で呼び、thinking を除いて返す',
   const res = await call(loggedIn('standard'), 'POST', '/api/chat', { body: { system: 's', messages, max_tokens: 9999 } });
   assert.deepEqual(res.json.content, [{ type: 'text', text: 'こんにちは' }]);
   assert.deepEqual(calls[0].body, {
-    model: 'claude-sonnet-5-5', max_tokens: 2000, system: 's', messages, stream: false, output_config: { effort: 'low' },
+    model: 'claude-sonnet-5-6', max_tokens: 2000, system: 's', messages, stream: false, output_config: { effort: 'low' },
   });
 });
 

@@ -6,6 +6,7 @@ beforeEach(setup);
 afterEach(teardown);
 
 const messages = [{ role: 'user', content: 'やあ' }];
+const SONNET = 'claude-sonnet-5-6';
 const NOTICE = '\n\n※回答が長くなったため途中で終了しました。';
 const PNG = Buffer.from('png-data').toString('base64');
 const ME = encodeURIComponent(USER);
@@ -32,7 +33,7 @@ test('植物診断: Full は過去の履歴を渡し、結果を保存する', a
 
   const [history, ai, save] = calls;
   assert.match(history.url, /app_id=eq\.plant-doctor&order=created_at\.desc&limit=3$/);
-  assert.deepEqual([ai.body.model, ai.body.output_config], ['m', { effort: 'low' }]);
+  assert.deepEqual([ai.body.model, ai.body.output_config], [SONNET, { effort: 'low' }], 'クライアントのモデル指定は使わない');
   assert.match(ai.body.system, /^元の指示\n\n【このユーザーの過去の診断履歴】\n診断1（.+）: ミント \/ 状態: 不調 \/ 日光…/);
   assert.deepEqual(save.body, {
     user_id: USER, app_id: 'plant-doctor', session_data: { ...diag, diagnosedAt: new Date(NOW).toISOString() },
@@ -152,4 +153,45 @@ test('ビジョンボード: 会話と、画像用プロンプトの生成', asy
   assert.deepEqual(calls.map((c) => c.body.messages.length), [1, 2]);
   stubFetch(() => aiReply('```json\n{"prompt":"blue sea"}\n```'));
   assert.deepEqual((await send({ mode: 'generate_prompt' })).json, { prompt: 'blue sea' });
+});
+
+test('Coord AI: 写真と条件を渡し、提案を返す', async () => {
+  const calls = stubFetch(() => aiReply('白シャツに', { stop_reason: 'max_tokens' }));
+  const images = [{ category: 'tops', data: 'AA', mediaType: 'image/png' }, { category: 'unspecified', data: 'BB' }];
+  const send = (body) => call(loggedIn('standard'), 'POST', '/coord-ai', { body: { images, situation: '旅行', ...body } });
+  assert.deepEqual((await send({ season: '春', weather: '晴れ', notice: true })).json, { advice: '白シャツに' + NOTICE });
+  const { model, output_config, messages: [msg] } = calls[0].body;
+  assert.deepEqual([model, output_config], [SONNET, { effort: 'low' }]);
+  assert.deepEqual(msg.content.map((c) => c.text || c.source), [
+    '[写真 1: トップス]', { type: 'base64', media_type: 'image/png', data: 'AA' },
+    '[写真 2: アイテム]', { type: 'base64', media_type: 'image/jpeg', data: 'BB' },
+    msg.content[4].text,
+  ]);
+  assert.match(msg.content[4].text, /^シチュエーション: 旅行\n季節: 春\n天気: 晴れ\n/);
+
+  for (const bad of [{ images: [] }, { images: 'x' }, { images: [{}] }, { images: Array(11).fill(images[0]) }, { situation: ' ' }]) {
+    assert.equal((await send(bad)).status, 400, JSON.stringify(bad).slice(0, 40));
+  }
+  assert.equal(calls.length, 1, '不正な入力では AI を呼ばない');
+  stubFetch(() => aiReply('', { stop_reason: 'refusal', content: [] }));
+  assert.deepEqual([(await send({})).status, (await send({})).json.error], [502, 'empty_response']);
+});
+
+test('Standard のアプリは、すべて同じ Sonnet を effort low で呼ぶ', async () => {
+  const calls = stubFetch((c) => {
+    if (c.url.includes('oauth2')) return Response.json({ access_token: 'g' });
+    if (c.url.includes('calendar')) return Response.json({ items: [] });
+    return aiReply();
+  });
+  const env = () => loggedIn('standard', { kv: { GOOGLE_REFRESH_TOKEN: 'r' } });
+  await call(env(), 'POST', '/api/chat', { body: { system: 's', messages } });
+  await call(env(), 'POST', '/api/plant-diagnose', { body: { model: 'claude-opus-4-8', messages } });
+  await call(env(), 'POST', '/flyer-scan', { body: { image: 'AA' } });
+  await call(env(), 'POST', '/api/yama-calendar', { body: {} });
+  await call(env(), 'POST', '/api/vision-board/chat', { body: { messages } });
+  await call(env(), 'POST', '/coord-ai', { body: { images: [{ data: 'AA' }], situation: 'x' } });
+  await call(env(), 'POST', '/mcp', { auth: false, headers: { 'MCP-Token': 'dummy-mcp' }, body: { method: 'tools/call', params: { name: 'lucky_action', arguments: { mood: 'x' } } } });
+  const ai = calls.filter((c) => c.url.includes('anthropic'));
+  assert.equal(ai.length, 7);
+  for (const c of ai) assert.deepEqual([c.body.model, c.body.output_config], [SONNET, { effort: 'low' }]);
 });

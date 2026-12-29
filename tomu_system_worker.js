@@ -19,6 +19,7 @@ import { handleAdvisor } from "./worker/routes/advisor.js";
 import { handleAuthRequestLink, handleAuthVerify, handleAuthMe, handleAuthLogout } from "./worker/routes/auth.js";
 import { handleBoardList, handleBoardDetail, handleBoardDelete, handleBoardCreate, handleBoardReply } from "./worker/routes/board.js";
 import { handleChat, handleLight } from "./worker/routes/chat.js";
+import { handleCoordAi } from "./worker/routes/coord-ai.js";
 import { handleDreamsGet, handleDreamsDelete, handleDreamsSave } from "./worker/routes/dreams.js";
 import { handleFlyerScan } from "./worker/routes/flyer.js";
 import { handleHairSim } from "./worker/routes/hair-sim.js";
@@ -157,6 +158,7 @@ async function handleRequest(request, env) {
 
   if (url.pathname === "/mystic-bridge") return handleMysticBridge(c);
   if (url.pathname === "/flyer-scan") return handleFlyerScan(c);
+  if (url.pathname === "/coord-ai") return handleCoordAi(c);
   if (url.pathname === "/api/chat") return handleChat(c);
 
   return handleLight(c);

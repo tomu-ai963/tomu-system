@@ -884,6 +884,17 @@ function showError(msg) {
   setTimeout(function() { el.classList.remove('visible'); }, 5000);
 }
 
+// ===== 回答の表示（AIの文章は決まったタグだけ残し、属性はすべて外す） =====
+var ADVICE_TAGS = ['P','BR','HR','H1','H2','H3','H4','H5','H6','STRONG','EM','DEL','UL','OL','LI','BLOCKQUOTE','CODE','PRE','TABLE','THEAD','TBODY','TR','TH','TD'];
+function renderAdvice(md) {
+  var body = new DOMParser().parseFromString(marked.parse(md), 'text/html').body;
+  body.querySelectorAll('*').forEach(function(el) {
+    if (ADVICE_TAGS.indexOf(el.tagName) === -1) { el.replaceWith(el.textContent); return; }
+    Array.from(el.attributes).forEach(function(a) { el.removeAttribute(a.name); });
+  });
+  return body.innerHTML;
+}
+
 // ===== 送信 =====
 function submitCoord() {
   document.getElementById('errorMsg').classList.remove('visible');
@@ -910,7 +921,7 @@ function submitCoord() {
   fetch('https://orange-sound-354b.inverted-triangle-leef.workers.dev/coord-ai', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ images: images, situation: situation, season: season, weather: weather, email: (window.TomuAuth && window.TomuAuth.getEmail()) || '' })
+    body: JSON.stringify({ images: images, situation: situation, season: season, weather: weather, notice: true })
   })
   .then(function(res) {
     return res.json().then(function(data) {
@@ -923,11 +934,19 @@ function submitCoord() {
 
     if (!result.ok || result.data.error) {
       document.getElementById('formSection').style.display = '';
-      showError('通信エラーが発生しました。もう一度お試しください。');
+      var code = result.data.error;
+      if (code === 'login_required' || code === 'subscription_required' || code === 'plan_upgrade_required') {
+        if (window.TomuAuth) window.TomuAuth.showOverlay();
+        showError('ご利用にはログインと Standard 以上のプランが必要です。');
+      } else if (code === 'daily_limit_exceeded') {
+        showError('本日の利用回数の上限に達しました。明日またお試しください。');
+      } else {
+        showError('通信エラーが発生しました。もう一度お試しください。');
+      }
       return;
     }
 
-    var html = marked.parse(result.data.advice || '');
+    var html = renderAdvice(result.data.advice || '');
     if(result.data.advice&&window.histSave){histSave({title:'コーデ提案',summary:String(result.data.advice).replace(/[#*>-]+/g,' ').slice(0,80),content:result.data.advice,meta:''});setTimeout(histLoad,1000);}
     document.getElementById('resultContent').innerHTML = html;
     document.getElementById('resultBox').classList.add('visible');

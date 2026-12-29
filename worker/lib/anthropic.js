@@ -2,10 +2,12 @@ import { jsonRes } from "./http.js";
 
 // A-6: Anthropic /v1/messages へのプロキシ。opts.stream === true のとき SSE をそのままフォワードする。
 // stream を指定しない既存の呼び出し元は従来通り JSON を受け取る（挙動不変）。
-// Sonnet 5.5 は effort 未指定だと high（ほぼ毎回 thinking する）。チャット用途は low で十分なので明示する。
+// Standard/Full アプリ共通のモデル。更新するときはここだけ変える（士業は routes/advisor.js、Light は routes/chat.js）
+export var SONNET_MODEL = "claude-sonnet-5-6";
+// Sonnet 5.6 は thinking を止められず、effort 未指定だと medium。チャット用途は low で十分なので明示する。
 export var SONNET_EFFORT = "low";
 
-// Sonnet 5.5 は thinking が既定で有効なため、content の先頭に中身が空の thinking ブロックが来ることがある。
+// Sonnet 5.6 は常に thinking するため、content の先頭に中身が空の thinking ブロックが来ることがある。
 // フロントの多くが content[0].text で読むので、Worker から返す前に thinking 系ブロックを取り除く。
 export function stripThinking(data) {
   if (data && Array.isArray(data.content)) {
@@ -55,13 +57,13 @@ function appendTruncationNotice(data, notice) {
 export async function anthropicChat(env, corsH, opts) {
   var wantStream = opts.stream === true;
   var reqBody = {
-    model: opts.model || "claude-sonnet-5-5",
+    model: opts.model || SONNET_MODEL,
     max_tokens: opts.max_tokens,
     system: opts.system,
     messages: opts.messages,
     stream: wantStream,
   };
-  // モデル指定のない呼び出し（= Sonnet 5.5）だけ effort を付ける。士業（Opus 4.8）の挙動は変えない
+  // モデル指定のない呼び出し（= SONNET_MODEL）だけ effort を付ける。士業（Opus 4.8）の挙動は変えない
   if (!opts.model) reqBody.output_config = { effort: SONNET_EFFORT };
   var aiRes;
   try {

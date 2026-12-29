@@ -1,4 +1,4 @@
-import { SONNET_EFFORT, stripThinking, extractText } from "../lib/anthropic.js";
+import { SONNET_MODEL, SONNET_EFFORT, stripThinking, extractText } from "../lib/anthropic.js";
 import { jsonRes } from "../lib/http.js";
 import { planMeetsRequirement, checkPlanAndCount } from "../lib/plan.js";
 import { getHistory, saveSession } from "../lib/supabase.js";
@@ -28,7 +28,8 @@ export async function handlePlantDiagnose({ env, corsH, authEmail, body }) {
         "\n継続的なケアの観点から、前回の状態と比較しながらアドバイスしてください。";
     }
 
-    // モデルはフロント（plant-doctor）が claude-sonnet-5-5 を指定している
+    // モデルはサーバー側で決める（クライアントの指定は使わない）
+    plantBody.model = SONNET_MODEL;
     plantBody.output_config = { effort: SONNET_EFFORT };
     var plantRes = await fetch("https://api.anthropic.com/v1/messages", {
       method: "POST",
