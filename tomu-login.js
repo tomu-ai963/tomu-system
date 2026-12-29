@@ -851,8 +851,14 @@
     }
   }
 
-  // 全角で入力された数字と空白もそのまま受け付ける
-  const digits = (id) => $(id).value.normalize('NFKC').replace(/\s/g, '');
+  // PIN とコードの欄は、数字だけを6桁まで受け付ける。全角の数字は半角に直し、空白などは取り除く
+  const digits = (id) => $(id).value.normalize('NFKC').replace(/\D/g, '').slice(0, 6);
+  document.querySelectorAll('#tomu-auth-modal .tomu-digits').forEach((el) => {
+    const clean = () => { const v = digits(el.id); if (el.value !== v) el.value = v; };
+    // 日本語入力の変換中に書き換えると二重に入るので、確定してから整える
+    el.addEventListener('input', (e) => { if (!e.isComposing) clean(); });
+    el.addEventListener('compositionend', clean);
+  });
 
   // ログイン完了。使っている途中だった人は、入力中の内容を残すため再読み込みしない
   function finishLogin() {
