@@ -8,7 +8,7 @@
 - `tomu_system_worker.js` : Cloudflare Worker の入口（ルートの振り分けだけ）
 - `worker/routes/` : Worker の機能ごとの処理 / `worker/lib/` : 共通の部品（プラン判定・セッション・AI 呼び出しなど）
 - `apps.json` : アプリ定義ファイル
-- デプロイ: `npx wrangler deploy` または `deploy_wrangler.ps1`（`deploy.ps1` は1ファイルしか送れないため使えない）
+- デプロイ: `npx wrangler deploy` または `deploy_wrangler.ps1`
 
 ## 現在のタスク: A-6〜A-11
 
