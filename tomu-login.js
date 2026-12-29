@@ -334,6 +334,83 @@
       cursor: pointer;
     }
 
+    /* 保存データの全削除 */
+    #tomu-badge-delete, #tomu-overlay-delete {
+      display: block;
+      width: 100%;
+      min-height: 44px;
+      margin: 6px 0 0;
+      padding: 0 8px;
+      background: none;
+      border: none;
+      font-family: inherit;
+      font-size: 12px;
+      color: #6b6055;
+      text-decoration: underline;
+      cursor: pointer;
+    }
+    #tomu-overlay-delete { margin-top: 16px; }
+    #tomu-overlay-delete[hidden] { display: none; }
+    #tomu-delete-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 10001;
+      display: flex;
+      padding: 16px;
+      overflow-y: auto;
+      background: rgba(26,22,18,0.72);
+      font-family: 'Noto Sans JP', sans-serif;
+      letter-spacing: normal;
+    }
+    #tomu-delete-overlay[hidden] { display: none; }
+    #tomu-delete-modal {
+      width: 100%;
+      max-width: 420px;
+      margin: auto;
+      padding: 28px 24px;
+      background: #f7f3ee;
+      border-radius: 16px;
+      box-sizing: border-box;
+      text-align: left;
+      font-size: 14px;
+      line-height: 1.7;
+      color: #1a1612;
+    }
+    #tomu-delete-modal h2 { margin: 0 0 12px; font-family: inherit; font-size: 18px; font-weight: 500; line-height: 1.5; color: #1a1612; }
+    #tomu-delete-modal p { margin: 0 0 12px; font-size: 14px; color: #1a1612; }
+    #tomu-delete-modal ul { margin: 0 0 12px; padding-left: 1.3em; list-style: disc; }
+    #tomu-delete-modal li { margin: 0; font-size: 14px; color: #1a1612; }
+    #tomu-delete-email { font-weight: 500; overflow-wrap: anywhere; }
+    #tomu-delete-modal label {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-height: 44px;
+      margin: 0;
+      font-size: 14px;
+      letter-spacing: normal;
+      text-transform: none;
+      color: #1a1612;
+      cursor: pointer;
+    }
+    #tomu-delete-check { width: 20px; height: 20px; margin: 0; flex-shrink: 0; accent-color: #c0392b; }
+    #tomu-delete-msg { margin: 8px 0 0; color: #c0392b; }
+    #tomu-delete-msg:empty { display: none; }
+    #tomu-delete-actions { display: flex; gap: 10px; margin-top: 12px; }
+    #tomu-delete-actions button {
+      flex: 1;
+      min-height: 48px;
+      margin: 0;
+      padding: 0 8px;
+      border-radius: 10px;
+      font-family: inherit;
+      font-size: 14px;
+      cursor: pointer;
+    }
+    #tomu-delete-cancel { background: #fff; border: 1px solid #ddd5c8; color: #1a1612; }
+    #tomu-delete-run { background: #c0392b; border: 1px solid #c0392b; color: #fff; }
+    #tomu-delete-run:disabled { opacity: 0.4; cursor: not-allowed; }
+
     body.tomu-locked .tomu-lockable {
       pointer-events: none;
       filter: blur(3px);
@@ -367,6 +444,7 @@
         <p class="tomu-pricing-title">プランを選んで始める</p>
         <div id="tomu-plan-buttons"></div>
       </div>
+      <button type="button" id="tomu-overlay-delete" hidden>保存したデータをすべて削除</button>
     </div>
   `;
   document.body.appendChild(overlay);
@@ -380,12 +458,40 @@
     <div id="tomu-badge-menu" hidden>
       <div id="tomu-badge-label"></div>
       <button type="button" id="tomu-badge-logout">ログアウト</button>
+      <button type="button" id="tomu-badge-delete">保存したデータをすべて削除</button>
     </div>
   `;
 
+  const deleteOverlay = document.createElement('div');
+  deleteOverlay.id = 'tomu-delete-overlay';
+  deleteOverlay.hidden = true;
+  deleteOverlay.innerHTML = `
+    <div id="tomu-delete-modal" role="dialog" aria-modal="true" aria-labelledby="tomu-delete-title">
+      <h2 id="tomu-delete-title">保存したデータをすべて削除しますか？</h2>
+      <div id="tomu-delete-body">
+        <p><span id="tomu-delete-email"></span> の次のデータを削除します。<strong>元に戻せません。</strong></p>
+        <ul>
+          <li>相談や診断などの履歴</li>
+          <li>夢日記</li>
+          <li>ビジョンボードの文章と画像</li>
+          <li>この端末に保存した読書記録</li>
+        </ul>
+        <p>掲示板の投稿は本文を残し、投稿者名を「退会したユーザー」に変えます。</p>
+        <p id="tomu-delete-plan-note">プランの契約と支払いは続きます。解約は別にお手続きください。</p>
+        <label><input type="checkbox" id="tomu-delete-check">元に戻せないことを確認しました</label>
+      </div>
+      <p id="tomu-delete-msg" role="alert"></p>
+      <div id="tomu-delete-actions">
+        <button type="button" id="tomu-delete-cancel">やめる</button>
+        <button type="button" id="tomu-delete-run" disabled>削除する</button>
+      </div>
+    </div>
+  `;
+  document.body.appendChild(deleteOverlay);
+
   function setBadgeMenuOpen(open) {
-    document.getElementById('tomu-badge-menu').hidden = !open;
-    document.getElementById('tomu-badge-btn').setAttribute('aria-expanded', String(open));
+    badge.querySelector('#tomu-badge-menu').hidden = !open;
+    badge.querySelector('#tomu-badge-btn').setAttribute('aria-expanded', String(open));
   }
 
   // 共通ヘッダー（common/header.js）は後から差し込まれることがあるため、表示する時点で置き場所を決める
@@ -513,7 +619,11 @@
             return;
           }
           // ログイン済みだが未課金 or プラン不足 → TOMU_NO_GATE 時はオーバーレイを出さない
-          if (!window.TOMU_NO_GATE) {
+          // （ログアウトやデータ削除は解約後も要るので、メニューは出す）
+          if (window.TOMU_NO_GATE) {
+            this.showBadge(me.email, me.plan);
+          } else {
+            document.getElementById('tomu-overlay-delete').hidden = false;
             if (me.plan) this._showPlanUpgradeError(me.email, me.plan);
             else this._showSubscribeRequired(me.email);
             this.showOverlay();
@@ -588,6 +698,7 @@
     document.getElementById('tomu-modal-sub').textContent =
       'ご登録のメールアドレスを入力してください。ログイン用のリンクをメールでお送りします。';
     document.getElementById('tomu-pricing-panel').classList.remove('visible');
+    document.getElementById('tomu-overlay-delete').hidden = true;
     document.getElementById('tomu-auth-error').classList.remove('visible');
     document.getElementById('tomu-email-input').value = '';
   }
@@ -659,6 +770,81 @@
   badge.querySelector('#tomu-badge-logout').addEventListener('click', () => {
     if (confirm('ログアウトしますか？')) {
       TomuAuth.logout();
+    }
+  });
+
+  // ── 保存データの全削除 ──
+  const del = (id) => document.getElementById('tomu-delete-' + id);
+  let deleteState = 'closed'; // closed → confirm → running → done
+  let deleteOpener = null;
+
+  function openDeleteDialog(e) {
+    deleteOpener = e.currentTarget;
+    setBadgeMenuOpen(false);
+    del('email').textContent = TomuAuth.getEmail() || '';
+    del('plan-note').hidden = !TomuAuth.getPlan();
+    del('check').checked = false;
+    del('run').disabled = true;
+    del('msg').textContent = '';
+    deleteOverlay.hidden = false;
+    deleteState = 'confirm';
+    del('cancel').focus();
+  }
+
+  function closeDeleteDialog() {
+    if (deleteState === 'running') return;
+    if (deleteState === 'done') { location.reload(); return; }
+    deleteOverlay.hidden = true;
+    deleteState = 'closed';
+    if (deleteOpener && deleteOpener.offsetParent) deleteOpener.focus();
+    else badge.querySelector('#tomu-badge-btn').focus();
+  }
+
+  async function runDelete() {
+    deleteState = 'running';
+    del('run').disabled = del('cancel').disabled = del('check').disabled = true;
+    del('run').textContent = '削除中…';
+    del('msg').textContent = '';
+    let error = '';
+    try {
+      const res = await fetch(WORKER_URL + 'api/account/data', { method: 'DELETE' });
+      if (res.status === 401) error = 'ログインの期限が切れています。ログインし直してからお試しください。';
+      else if (!res.ok) error = '一部のデータを削除できませんでした。もう一度「削除する」を押してください。';
+    } catch (e) {
+      error = '通信できませんでした。接続を確認して、もう一度お試しください。';
+    }
+    del('cancel').disabled = del('check').disabled = false;
+    del('run').textContent = '削除する';
+    if (error) {
+      deleteState = 'confirm';
+      del('run').disabled = false;
+      del('msg').textContent = error;
+      return;
+    }
+    TomuAuth._clear();
+    try { localStorage.removeItem('book_log_history'); } catch (e) { /* ignore */ }
+    deleteState = 'done';
+    del('title').textContent = '削除しました';
+    del('body').textContent = '保存したデータを削除し、ログアウトしました。';
+    del('run').hidden = true;
+    del('cancel').textContent = '閉じる';
+    del('cancel').focus();
+  }
+
+  badge.querySelector('#tomu-badge-delete').addEventListener('click', openDeleteDialog);
+  document.getElementById('tomu-overlay-delete').addEventListener('click', openDeleteDialog);
+  del('check').addEventListener('change', () => { del('run').disabled = !del('check').checked; });
+  del('cancel').addEventListener('click', closeDeleteDialog);
+  del('run').addEventListener('click', runDelete);
+  deleteOverlay.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') closeDeleteDialog();
+    if (e.key !== 'Tab') return;
+    // 確認画面の外へフォーカスを出さない
+    const items = [...deleteOverlay.querySelectorAll('input, button')].filter(x => !x.disabled && !x.hidden && x.offsetParent);
+    const edge = e.shiftKey ? items[0] : items[items.length - 1];
+    if (document.activeElement === edge) {
+      e.preventDefault();
+      items[e.shiftKey ? items.length - 1 : 0]?.focus();
     }
   });
 

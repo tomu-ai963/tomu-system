@@ -30,7 +30,8 @@ import { handleMysticBridge } from "./worker/routes/mystic.js";
 import { handleOauthMetadata, handleOauthProtectedResource, handleOauthRegister, handleOauthAuthorize, handleOauthToken } from "./worker/routes/oauth.js";
 import { handlePlantDiagnose } from "./worker/routes/plant.js";
 import { handleStripeWebhook } from "./worker/routes/stripe.js";
-import { handleVisionBoardGet, handleVisionBoardImage, handleVisionBoardUpload, handleVisionBoardSave, handleVisionBoardChat, handleVisionBoardGenerate } from "./worker/routes/vision-board.js";
+import { handleVisionBoardGet, handleVisionBoardImage, handleVisionBoardImageDelete, handleVisionBoardUpload, handleVisionBoardSave, handleVisionBoardChat, handleVisionBoardGenerate } from "./worker/routes/vision-board.js";
+import { handleAccountDataDelete } from "./worker/routes/account.js";
 import { handleYamaCalendar } from "./worker/routes/yama-calendar.js";
 
 // ===== メインハンドラー =====
@@ -75,6 +76,8 @@ async function handleRequest(request, env) {
   if (url.pathname === "/api/board" && request.method === "GET") return handleBoardList(c);
   if (request.method === "GET" && /^\/api\/board\/[^/]+$/.test(url.pathname)) return handleBoardDetail(c);
   if (url.pathname === "/api/vision-board/image" && request.method === "GET") return handleVisionBoardImage(c);
+  if (url.pathname === "/api/vision-board/image" && request.method === "DELETE") return handleVisionBoardImageDelete(c);
+  if (url.pathname === "/api/account/data" && request.method === "DELETE") return handleAccountDataDelete(c);
   if (url.pathname === "/api/history" && request.method === "GET") return handleHistoryGet(c);
   if (url.pathname === "/api/history" && request.method === "DELETE") return handleHistoryDelete(c);
   if (request.method === "DELETE" && /^\/api\/board\/[^/]+$/.test(url.pathname)) return handleBoardDelete(c);

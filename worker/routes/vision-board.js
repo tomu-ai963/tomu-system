@@ -2,6 +2,20 @@ import { SONNET_MODEL, SONNET_EFFORT, extractText, wantsNotice, displayText } fr
 import { jsonRes } from "../lib/http.js";
 import { planMeetsRequirement, checkPlanAndCount } from "../lib/plan.js";
 
+// R2 のキーは「メール/カードID.拡張子」。本人の画像かどうかはこの先頭で見分ける
+function visionImagePrefix(email) {
+  return encodeURIComponent(email) + "/";
+}
+
+export async function deleteAllVisionImages(email, env) {
+  if (!env.VISION_R2) return;
+  var page;
+  do {
+    page = await env.VISION_R2.list({ prefix: visionImagePrefix(email) });
+    if (page.objects.length) await env.VISION_R2.delete(page.objects.map(function (o) { return o.key; }));
+  } while (page.truncated);
+}
+
 // GET /api/vision-board/board — ボードデータ取得
 export async function handleVisionBoardGet({ env, corsH, authEmail }) {
   var vbGetEmail = authEmail || "";
@@ -33,6 +47,21 @@ export async function handleVisionBoardImage({ env, url, corsH }) {
       "Cache-Control": "public, max-age=31536000, immutable",
     }),
   });
+}
+
+// DELETE /api/vision-board/image?key=... — カードを消したときに画像も消す（本人の画像だけ）
+export async function handleVisionBoardImageDelete({ env, url, corsH, authEmail }) {
+  if (!authEmail) return jsonRes({ error: "login_required" }, 401, corsH);
+  var vbDelKey = url.searchParams.get("key") || "";
+  if (!vbDelKey) return jsonRes({ error: "key is required" }, 400, corsH);
+  if (vbDelKey.indexOf(visionImagePrefix(authEmail)) !== 0) return jsonRes({ error: "forbidden" }, 403, corsH);
+  if (!env.VISION_R2) return jsonRes({ error: "R2 not configured" }, 503, corsH);
+  try {
+    await env.VISION_R2.delete(vbDelKey);
+    return jsonRes({ success: true }, 200, corsH);
+  } catch (err) {
+    return jsonRes({ error: "Failed to delete image", detail: err.message }, 500, corsH);
+  }
 }
 
 // POST /api/vision-board/upload-image — 画像アップロード (multipart)

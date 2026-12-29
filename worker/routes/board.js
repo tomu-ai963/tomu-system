@@ -9,7 +9,34 @@ function maskEmail(email) {
 }
 
 function maskAuthor(post) {
-  return Object.assign({}, post, { authorEmail: maskEmail(post.authorEmail) });
+  return Object.assign({}, post, { authorEmail: post.authorDeleted ? "退会したユーザー" : maskEmail(post.authorEmail) });
+}
+
+// 本人の投稿から投稿者を消す。返信の流れが切れないよう、本文は残す
+export async function anonymizeBoardPosts(email, env) {
+  var clear = function (post) {
+    if (post.authorEmail !== email) return false;
+    post.authorEmail = "";
+    post.authorDeleted = true;
+    return true;
+  };
+  // 一覧（最新200件）から外れた古いスレッドも残っているので、キーから探す
+  var cursor;
+  do {
+    var page = await env.SUBSCRIPTIONS.list({ prefix: "board:thread:", cursor: cursor });
+    for (var k of page.keys) {
+      var raw = await env.SUBSCRIPTIONS.get(k.name);
+      if (!raw || raw.indexOf(email) === -1) continue;
+      var thread = JSON.parse(raw);
+      var changed = clear(thread);
+      (thread.replies || []).forEach(function (r) { if (clear(r)) changed = true; });
+      if (changed) await env.SUBSCRIPTIONS.put(k.name, JSON.stringify(thread));
+    }
+    cursor = page.list_complete ? undefined : page.cursor;
+  } while (cursor);
+
+  var idx = JSON.parse(await env.SUBSCRIPTIONS.get("board:index") || "[]");
+  if (idx.filter(clear).length) await env.SUBSCRIPTIONS.put("board:index", JSON.stringify(idx));
 }
 
 function canDeleteThread(email, thread) {

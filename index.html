@@ -1476,6 +1476,7 @@ footer {
   function mask(email) {
     if (!email) return '匿名';
     const at = email.indexOf('@');
+    if (at === -1) return email; // 「退会したユーザー」など、メールでない名前
     return (at > 1 ? email.slice(0, 2) : email[0]) + '***' + email.slice(at);
   }
   function fmtDate(iso) {

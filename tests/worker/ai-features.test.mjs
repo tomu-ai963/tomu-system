@@ -1,6 +1,6 @@
 import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { BASE, NOW, USER, aiReply, call, loggedIn, makeEnv, setup, stubFetch, teardown } from './helpers.mjs';
+import { BASE, FakeR2, NOW, USER, aiReply, call, loggedIn, makeEnv, setup, stubFetch, teardown } from './helpers.mjs';
 
 beforeEach(setup);
 afterEach(teardown);
@@ -11,11 +11,6 @@ const NOTICE = '\n\n※回答が長くなったため途中で終了しました
 const PNG = Buffer.from('png-data').toString('base64');
 const ME = encodeURIComponent(USER);
 
-class FakeR2 {
-  constructor() { this.data = new Map(); }
-  async put(key, body, opts) { this.data.set(key, { body: Buffer.from(body), ...opts }); }
-  async get(key) { return this.data.get(key) || null; }
-}
 const formOf = (o) => {
   const f = new FormData();
   for (const [k, v] of Object.entries(o)) f.append(k, ...[].concat(v));

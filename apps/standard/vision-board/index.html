@@ -707,6 +707,7 @@ let chatHasMessages = false;
 let chatCategory = 'その他';
 let saveTimeout = null;
 let boardLoaded = false;
+let imagesToDelete = []; // カードを消した画像。ボードの保存が済んでから消す
 
 // ── HELPERS ──
 
@@ -753,20 +754,36 @@ async function loadBoard() {
   }
 }
 
+function queueImageDelete(imageUrl) {
+  if (imageUrl && imageUrl.indexOf(WORKER_URL + '/api/vision-board/image?') === 0) imagesToDelete.push(imageUrl);
+}
+
 async function saveBoard() {
   const email = getEmail();
   if (!email) return;
+  // 保存中に消されたカードの画像は、次の保存のあとに回す
+  const images = imagesToDelete;
+  imagesToDelete = [];
+  let saved = false;
   document.getElementById('vbSaveIndicator').classList.add('visible');
   try {
-    await fetch(WORKER_URL + '/api/vision-board/board', {
+    const res = await fetch(WORKER_URL + '/api/vision-board/board', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email: email, board: board }),
     });
+    saved = res.ok;
   } catch (e) {
     console.warn('[VB] Board save failed:', e.message);
   } finally {
     setTimeout(() => document.getElementById('vbSaveIndicator').classList.remove('visible'), 700);
+  }
+  for (const imageUrl of images) {
+    let deleted = false;
+    if (saved) {
+      try { deleted = (await fetch(imageUrl, { method: 'DELETE' })).ok; } catch (e) { /* 次の保存で再試行 */ }
+    }
+    if (!deleted) imagesToDelete.push(imageUrl);
   }
 }
 
@@ -782,6 +799,8 @@ function addCard(card) {
 }
 
 function deleteCard(id) {
+  const card = board.cards.find(c => c.id === id);
+  if (card) queueImageDelete(card.imageUrl);
   board.cards = board.cards.filter(c => c.id !== id);
   renderBoard();
   scheduleSave();
@@ -880,7 +899,12 @@ document.getElementById('fileInput').addEventListener('change', async function(e
     }
 
     const idx = board.cards.findIndex(function(c) { return c.id === cardId; });
-    if (idx !== -1) board.cards[idx].imageUrl = data.imageUrl;
+    if (idx === -1) { // アップロード中にカードが消された
+      queueImageDelete(data.imageUrl);
+      scheduleSave();
+      return;
+    }
+    board.cards[idx].imageUrl = data.imageUrl;
     renderBoard();
     scheduleSave();
     toast('画像を追加しました');

@@ -25,8 +25,26 @@ export class FakeKV {
     this.ttl.set(key, opts && opts.expirationTtl);
   }
   async delete(key) { this.data.delete(key); this.ttl.delete(key); }
+  // 本番と同じくページに分かれる動きを確かめるため、1ページを2件にしている
+  async list({ prefix = '', cursor } = {}) {
+    const all = this.keys(prefix).sort();
+    const from = Number(cursor || 0);
+    const done = from + 2 >= all.length;
+    return { keys: all.slice(from, from + 2).map((name) => ({ name })), list_complete: done, ...(done ? {} : { cursor: String(from + 2) }) };
+  }
   json(key) { return this.data.has(key) ? JSON.parse(this.data.get(key)) : null; }
   keys(prefix = '') { return [...this.data.keys()].filter((k) => k.startsWith(prefix)); }
+}
+
+export class FakeR2 {
+  constructor() { this.data = new Map(); }
+  async put(key, body, opts) { this.data.set(key, { body: Buffer.from(body), ...opts }); }
+  async get(key) { return this.data.get(key) || null; }
+  async delete(keys) { for (const k of [].concat(keys)) this.data.delete(k); }
+  async list({ prefix = '' } = {}) {
+    const all = [...this.data.keys()].filter((k) => k.startsWith(prefix));
+    return { objects: all.slice(0, 2).map((key) => ({ key })), truncated: all.length > 2 };
+  }
 }
 
 export function makeEnv(kv = {}, extra = {}) {
