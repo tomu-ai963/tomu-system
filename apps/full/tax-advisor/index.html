@@ -461,9 +461,8 @@ async function requestCompletion() {
       return;
     }
 
-    loadingEl.remove();
-    streamMsgEl = appendMessage('ai', '');
-    const bubble = streamMsgEl.querySelector('.bubble');
+    // 回答の文字が届くまで（AI が考えている間）は、読み込み中の表示を残す
+    let bubble = null;
     const chatArea = document.getElementById('chatArea');
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
@@ -486,6 +485,11 @@ async function requestCompletion() {
           stopReason = ev.delta.stop_reason;
         }
         if (ev.type === 'content_block_delta' && ev.delta && typeof ev.delta.text === 'string') {
+          if (!bubble) {
+            loadingEl.remove();
+            streamMsgEl = appendMessage('ai', '');
+            bubble = streamMsgEl.querySelector('.bubble');
+          }
           reply += ev.delta.text;
           bubble.innerHTML = formatText(reply);
           chatArea.scrollTop = chatArea.scrollHeight;
@@ -494,7 +498,8 @@ async function requestCompletion() {
     }
 
     if (!reply) {
-      streamMsgEl.remove();
+      loadingEl.remove();
+      if (streamMsgEl) streamMsgEl.remove();
       showRetry('応答を取得できませんでした。');
       return;
     }

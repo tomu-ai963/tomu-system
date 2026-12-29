@@ -63,8 +63,9 @@ export async function anthropicChat(env, corsH, opts) {
     messages: opts.messages,
     stream: wantStream,
   };
-  // モデル指定のない呼び出し（= SONNET_MODEL）だけ effort を付ける。士業（Opus 4.8）の挙動は変えない
-  if (!opts.model) reqBody.output_config = { effort: SONNET_EFFORT };
+  // モデル指定のない呼び出し（= SONNET_MODEL）は low。モデルを指定する場合は effort も呼び出し側が渡す
+  var effort = opts.effort || (opts.model ? null : SONNET_EFFORT);
+  if (effort) reqBody.output_config = { effort: effort };
   var aiRes;
   try {
     aiRes = await fetch("https://api.anthropic.com/v1/messages", {

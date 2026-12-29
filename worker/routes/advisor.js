@@ -5,8 +5,11 @@ import { checkPlanAndCount } from "../lib/plan.js";
 // ===== 士業アドバイザー定義（S-3/Q-1） =====
 // systemプロンプトはサーバー側で管理し、クライアントからは {mode, messages, stream} のみ受け取る。
 // アドバイザーの追加はこのテーブルに1エントリ足すだけでよい。
-// 1500/2000 では専門家モードで回答が途中で切れていた（比較検証 12問中4問）。4000/6000 で切れなくなることを確認済み
-var ADVISOR_MAX_TOKENS = { general: 4000, pro: 6000 };
+// Opus 5.6 は常に thinking し、その分も max_tokens に含まれる。比較検証（12問）の最大は一般 1860 / 専門家 4335
+export var ADVISOR_MAX_TOKENS = { general: 4000, pro: 8000 };
+
+export var ADVISOR_MODEL = "claude-opus-5-6";
+export var ADVISOR_EFFORT = "medium";
 
 var ADVISOR_MESSAGES_MAX_COUNT = 40;
 
@@ -207,9 +210,27 @@ var ADVISOR_APPS = {
   },
 };
 
+// モデルの学習内容に反映されていない法改正。公式資料で確認したものだけを書き、該当するアドバイザーの systemプロンプトの末尾に付ける
+// 出典: 国税庁タックスアンサー No.2090（令和8年4月1日現在法令等）
+var LAW_KAIGYO = "個人事業の開業・廃業等届出書（開業届）の提出期限は、2026年（令和8年）1月1日以後の開業では「開業日の属する年分の所得税の確定申告期限まで」。以前の「開業から1か月以内」ではない。青色申告承認申請書の期限（原則その年の3月15日まで。1月16日以後の開業は開業日から2か月以内）は別なので、混同しない。";
+// 出典: 日本年金機構「2026（令和8）年10月に社会保険の短時間労働者に係る賃金要件が撤廃されました」
+var LAW_SHAHO = "短時間労働者の社会保険（健康保険・厚生年金保険）の加入要件のうち、賃金要件（所定内賃金が月額8.8万円以上。いわゆる106万円の壁）は、2026年（令和8年）10月1日に撤廃された。以後は、週の所定労働時間20時間以上・従業員数51人以上の企業（厚生年金の被保険者数で数える）・学生でないこと等で判断する。50人以下でも労使合意により対象となる事業所がある。企業規模の要件は2027年10月から段階的に拡大される。2026年9月以前の期間については、従来の賃金要件で判断する。例外として、最低賃金の減額特例許可を受け、所定内賃金が月額8.8万円未満の人は原則対象外（申出により加入可）。";
+
+var ADVISOR_LAW_UPDATES = {
+  "tax": [LAW_KAIGYO, LAW_SHAHO],
+  "gyosei": [LAW_KAIGYO],
+  "sharoshi": [LAW_SHAHO],
+};
+
+export function advisorSystemPrompt(name, mode) {
+  var updates = ADVISOR_LAW_UPDATES[name];
+  return ADVISOR_APPS[name][mode] + (updates
+    ? "\n\n【最近の法改正（関係する質問では、こちらを優先して答える）】\n" + updates.map(function(u) { return "- " + u; }).join("\n")
+    : "");
+}
+
 export async function handleAdvisor({ env, corsH, authEmail, body }, advName) {
-  var advPrompts = ADVISOR_APPS[advName];
-  if (!advPrompts) {
+  if (!ADVISOR_APPS[advName]) {
     return jsonRes({ error: "unknown_advisor" }, 404, corsH);
   }
 
@@ -238,10 +259,11 @@ export async function handleAdvisor({ env, corsH, authEmail, body }, advName) {
   }
 
   return await anthropicChat(env, corsH, {
-    system: advPrompts[advMode],
+    system: advisorSystemPrompt(advName, advMode),
     messages: advMessages,
     max_tokens: ADVISOR_MAX_TOKENS[advMode],
     stream: body.stream === true,
-    model: "claude-opus-4-8",
+    model: ADVISOR_MODEL,
+    effort: ADVISOR_EFFORT,
   });
 }

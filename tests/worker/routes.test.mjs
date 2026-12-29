@@ -60,10 +60,10 @@ test('士業アドバイザー: モードの決め方と、クライアントの
   await send('/api/advisor/tax', { mode: 'general' });
   await send('/api/advisor/tax', { mode: 'pro' });
   await send('/api/tax-advisor', { max_tokens: 2000 });
-  assert.deepEqual(calls.map((c) => c.body.max_tokens), [4000, 6000, 6000]);
+  assert.deepEqual(calls.map((c) => c.body.max_tokens), [4000, 8000, 8000]);
   for (const c of calls) {
-    assert.equal(c.body.model, 'claude-opus-4-8');
-    assert.equal(c.body.output_config, undefined);
+    assert.equal(c.body.model, 'claude-opus-5-6');
+    assert.deepEqual(c.body.output_config, { effort: 'medium' });
     assert.match(c.body.system, /税務アドバイザー/);
   }
   assert.equal((await send('/api/advisor/tax', { messages: Array(41).fill(messages[0]) })).json.error, 'invalid_messages');
@@ -181,6 +181,22 @@ test('/mystic-bridge: 決まったツールだけを Service Binding に渡す',
   assert.deepEqual(sent[0].params, { name: 'tarot_draw', arguments: { a: 1 } });
   assert.equal((await send('x')).status, 400);
   assert.equal(sent.length, 1);
+});
+
+test('士業アドバイザー: 最近の法改正は、関係するアドバイザーの両モードにだけ付く', async () => {
+  const calls = stubFetch(() => aiReply());
+  const systemOf = async (name, mode) => {
+    await call(loggedIn('full'), 'POST', '/api/advisor/' + name, { body: { mode, messages } });
+    return calls.at(-1).body.system;
+  };
+  const expected = { tax: [true, true], gyosei: [true, false], sharoshi: [false, true], legal: [false, false], benrishi: [false, false], 'shiho-shoshi': [false, false] };
+  for (const [name, [kaigyo, shaho]] of Object.entries(expected)) {
+    for (const mode of ['general', 'pro']) {
+      const system = await systemOf(name, mode);
+      assert.deepEqual([/開業届）の提出期限/.test(system), /賃金要件（/.test(system)], [kaigyo, shaho], name + '/' + mode);
+      assert.equal(system.includes('最近の法改正'), kaigyo || shaho);
+    }
+  }
 });
 
 test('共通: 法務ページ・メソッド違い・壊れた JSON・API キーなし', async () => {

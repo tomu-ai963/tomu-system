@@ -18,18 +18,20 @@ import Anthropic from "@anthropic-ai/sdk";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+// 本番の systemプロンプトと max_tokens をそのまま使う（二重管理しない）
+import { ADVISOR_MAX_TOKENS, advisorSystemPrompt } from "../../worker/routes/advisor.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const WORKER_PATH = path.join(here, "..", "..", "worker", "routes", "advisor.js");
 let OUT_DIR = path.join(here, "results");
 
 const CONFIGS = [
-  // 現行の本番と同一（thinking・effort 指定なし）
+  // 2026-12 まで本番で使っていた設定（thinking・effort 指定なし）
   { id: "opus-4-8", model: "claude-opus-4-8", extra: {} },
   { id: "sonnet-5-5-low", model: "claude-sonnet-5-5", extra: { output_config: { effort: "low" } } },
   { id: "sonnet-5-5-medium", model: "claude-sonnet-5-5", extra: { output_config: { effort: "medium" } } },
   { id: "opus-5-5-low", model: "claude-opus-5-5", extra: { output_config: { effort: "low" } } },
   { id: "opus-5-6-low", model: "claude-opus-5-6", extra: { output_config: { effort: "low" } } },
+  // 現行の本番と同一
   { id: "opus-5-6-medium", model: "claude-opus-5-6", extra: { output_config: { effort: "medium" } } },
 ];
 
@@ -61,18 +63,6 @@ function parseArgs(argv) {
     if (unknown.length) throw new Error(`不明な設定: ${unknown.join(", ")}（${CONFIGS.map((c) => c.id).join(", ")}）`);
   }
   return args;
-}
-
-// 本番の systemプロンプトと max_tokens を Worker のソースから読む（二重管理しない）
-function loadAdvisorDefs() {
-  const src = fs.readFileSync(WORKER_PATH, "utf8");
-  const apps = src.match(/var ADVISOR_APPS = (\{[\s\S]*?\n\});/);
-  const maxTokens = src.match(/var ADVISOR_MAX_TOKENS = (\{[^}]*\});/);
-  if (!apps || !maxTokens) throw new Error("worker/routes/advisor.js から ADVISOR_APPS / ADVISOR_MAX_TOKENS を読めませんでした");
-  return {
-    apps: new Function(`return (${apps[1]});`)(),
-    maxTokens: new Function(`return (${maxTokens[1]});`)(),
-  };
 }
 
 function costOf(model, usage) {
@@ -142,11 +132,10 @@ function writeReports(results) {
 
 async function main() {
   const args = parseArgs(process.argv.slice(2));
-  const { apps, maxTokens: prodMaxTokens } = loadAdvisorDefs();
   // 上限の上書きはこのスクリプト内だけ（本番の ADVISOR_MAX_TOKENS は変更しない）
   const maxTokens = {
-    general: args.maxGeneral || prodMaxTokens.general,
-    pro: args.maxPro || prodMaxTokens.pro,
+    general: args.maxGeneral || ADVISOR_MAX_TOKENS.general,
+    pro: args.maxPro || ADVISOR_MAX_TOKENS.pro,
   };
   const configs = args.configs ? CONFIGS.filter((c) => args.configs.includes(c.id)) : CONFIGS;
   OUT_DIR = path.join(here, args.out);
@@ -155,8 +144,7 @@ async function main() {
   // 計画と最悪コスト
   let worstTotal = 0;
   for (const q of questions) {
-    const system = apps[q.advisor]?.[q.mode];
-    if (!system) throw new Error(`未定義のアドバイザー/モード: ${q.advisor}/${q.mode}`);
+    const system = advisorSystemPrompt(q.advisor, q.mode);
     for (const c of configs) worstTotal += worstCaseCost(c.model, system, q.question, maxTokens[q.mode]);
   }
   console.log(`質問 ${questions.length} 問 × 設定 ${configs.length} 通り（${configs.map((c) => c.id).join(", ")}） = ${questions.length * configs.length} 回`);
@@ -171,7 +159,7 @@ async function main() {
   const results = { startedAt: new Date().toISOString(), budget: args.budget, maxTokens, spent: 0, stoppedEarly: false, questions: [] };
 
   for (const [qi, q] of questions.entries()) {
-    const system = apps[q.advisor][q.mode];
+    const system = advisorSystemPrompt(q.advisor, q.mode);
     const entry = { ...q, runs: [] };
     results.questions.push(entry);
 
