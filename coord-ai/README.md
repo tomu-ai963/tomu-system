@@ -8,7 +8,6 @@
 ```
 coord-ai/
 ├── index.html          # フロントエンド（HTML/CSS/JS 完結）
-├── worker.js / worker-addition.js  # 以前の下書き（未使用）
 └── README.md           # このファイル
 ```
 
@@ -30,8 +29,6 @@ git push origin main
 
 処理は `worker/routes/coord-ai.js`、振り分けは `tomu_system_worker.js`。モデルは `worker/lib/anthropic.js` の `SONNET_MODEL`（Standard アプリ共通）。
 デプロイはリポジトリ直下で `npx wrangler deploy`。
-
-`worker.js` と `worker-addition.js` は以前の下書きで、使っていない。
 
 ---
 
