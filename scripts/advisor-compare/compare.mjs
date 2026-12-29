@@ -47,11 +47,12 @@ const PRICES = {
 const TOKENS_PER_CHAR_UPPER = 1.5;
 
 function parseArgs(argv) {
-  const args = { dryRun: false, budget: 1.8, configs: null, maxGeneral: null, maxPro: null, out: "results" };
+  const args = { dryRun: false, budget: 1.8, configs: null, only: null, maxGeneral: null, maxPro: null, out: "results" };
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === "--dry-run") args.dryRun = true;
     else if (argv[i] === "--budget") args.budget = Number(argv[++i]);
     else if (argv[i] === "--configs") args.configs = argv[++i].split(",");
+    else if (argv[i] === "--only") args.only = argv[++i].split(",").map(Number); // 質問番号（1始まり）
     else if (argv[i] === "--max-general") args.maxGeneral = Number(argv[++i]);
     else if (argv[i] === "--max-pro") args.maxPro = Number(argv[++i]);
     else if (argv[i] === "--out") args.out = argv[++i];
@@ -139,7 +140,8 @@ async function main() {
   };
   const configs = args.configs ? CONFIGS.filter((c) => args.configs.includes(c.id)) : CONFIGS;
   OUT_DIR = path.join(here, args.out);
-  const questions = JSON.parse(fs.readFileSync(path.join(here, "questions.json"), "utf8"));
+  const questions = JSON.parse(fs.readFileSync(path.join(here, "questions.json"), "utf8"))
+    .filter((_, i) => !args.only || args.only.includes(i + 1));
 
   // 計画と最悪コスト
   let worstTotal = 0;
