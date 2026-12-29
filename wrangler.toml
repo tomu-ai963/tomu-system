@@ -19,7 +19,7 @@ bucket_name = "tomu-vision-board"
 [[d1_databases]]
 binding = "AUTH_DB"
 database_name = "tomu-system-auth"
-database_id = "REPLACE_WITH_D1_DATABASE_ID"
+database_id = "6be00405-c02b-475a-a21d-fba6fc86ad62"
 migrations_dir = "migrations"
 
 [triggers]
