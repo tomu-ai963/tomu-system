@@ -18,6 +18,7 @@ const ROUTES = [
   { method: 'POST', path: '/api/yama-calendar', body: {}, need: 'standard', counted: true },
   { method: 'POST', path: '/api/vision-board/chat', body: { messages }, need: 'standard', counted: true },
   { method: 'POST', path: '/api/vision-board/upload-image', body: {}, need: 'standard', counted: true },
+  { method: 'POST', path: '/api/vision-board/generate-image', body: {}, need: 'standard', counted: true },
   { method: 'POST', path: '/api/advisor/tax', body: { messages }, need: 'full', counted: true },
   { method: 'POST', path: '/api/tax-advisor', body: { messages }, need: 'full', counted: true },
   { method: 'GET', path: '/api/vision-board/board', need: 'standard' },
