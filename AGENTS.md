@@ -5,9 +5,10 @@
 ## プロジェクト概要
 
 - `index.html` : フロントエンド（全アプリUI）
-- `tomu_system_worker.js` : Cloudflare Worker（APIプロキシ・認証）
+- `tomu_system_worker.js` : Cloudflare Worker の入口（ルートの振り分けだけ）
+- `worker/routes/` : Worker の機能ごとの処理 / `worker/lib/` : 共通の部品（プラン判定・セッション・AI 呼び出しなど）
 - `apps.json` : アプリ定義ファイル
-- デプロイ: `deploy.ps1` または `deploy_wrangler.ps1`
+- デプロイ: `npx wrangler deploy` または `deploy_wrangler.ps1`（`deploy.ps1` は1ファイルしか送れないため使えない）
 
 ## 現在のタスク: A-6〜A-11
 
@@ -94,5 +95,5 @@ node --test "tests/worker/*.test.mjs"
 ```
 
 - 依存パッケージなし（Node 22.7 以上）。KV と外部への通信は偽物に差し替えるので、本番には触れない。
-- 現在の動作を固定するためのテスト。`tomu_system_worker.js` を変更する前と後に実行する。
+- 現在の動作を固定するためのテスト。`tomu_system_worker.js` と `worker/` を変更する前と後に実行する。
 - 名前が「現状の動作」で始まるものは、正しい仕様とは限らない。動作を直すときはテストも書き換える。

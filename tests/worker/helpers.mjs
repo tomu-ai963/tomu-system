@@ -11,7 +11,7 @@ export const TODAY = '2026-01-15';
 export const HOUR_BUCKET = '2026-01-15-10';
 
 // 管理者のメールはテストに書き写さず、Worker の定義から読む
-export const ADMIN = readFileSync(new URL('../../tomu_system_worker.js', import.meta.url), 'utf8')
+export const ADMIN = readFileSync(new URL('../../worker/lib/plan.js', import.meta.url), 'utf8')
   .match(/ADMIN_EMAILS = \["([^"]+)"/)[1];
 
 export class FakeKV {

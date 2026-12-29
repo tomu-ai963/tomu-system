@@ -18,6 +18,11 @@ param(
     [string]$Token = $env:CF_API_TOKEN
 )
 
+# Worker を複数ファイルに分割したので、1ファイルだけを送るこのスクリプトではデプロイできない。
+# R2 / MYSTIC の binding も含まれていないため、実行されても必ずここで止める。
+Write-Error "deploy.ps1 は使えません。npx wrangler deploy または deploy_wrangler.ps1 を使ってください。"
+exit 1
+
 if (-not $Token) {
     Write-Error "CF_API_TOKEN が未設定です。-Token パラメータで渡すか、環境変数を設定してください。"
     exit 1

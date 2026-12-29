@@ -1,6 +1,6 @@
 // 士業アドバイザーのモデル比較スクリプト
 //
-// 本番と同じ systemプロンプト・max_tokens（tomu_system_worker.js から読み込み）で、
+// 本番と同じ systemプロンプト・max_tokens（worker/routes/advisor.js から読み込み）で、
 // 各質問を4つの設定に投げ、回答をブラインド（A〜D）で並べた Markdown を出力する。
 //
 // 使い方:
@@ -20,7 +20,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const WORKER_PATH = path.join(here, "..", "..", "tomu_system_worker.js");
+const WORKER_PATH = path.join(here, "..", "..", "worker", "routes", "advisor.js");
 let OUT_DIR = path.join(here, "results");
 
 const CONFIGS = [
@@ -65,7 +65,7 @@ function loadAdvisorDefs() {
   const src = fs.readFileSync(WORKER_PATH, "utf8");
   const apps = src.match(/var ADVISOR_APPS = (\{[\s\S]*?\n\});/);
   const maxTokens = src.match(/var ADVISOR_MAX_TOKENS = (\{[^}]*\});/);
-  if (!apps || !maxTokens) throw new Error("tomu_system_worker.js から ADVISOR_APPS / ADVISOR_MAX_TOKENS を読めませんでした");
+  if (!apps || !maxTokens) throw new Error("worker/routes/advisor.js から ADVISOR_APPS / ADVISOR_MAX_TOKENS を読めませんでした");
   return {
     apps: new Function(`return (${apps[1]});`)(),
     maxTokens: new Function(`return (${maxTokens[1]});`)(),
