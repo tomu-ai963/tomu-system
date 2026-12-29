@@ -2,7 +2,7 @@
   "name": "advisor-compare",
   "private": true,
   "type": "module",
-  "description": "士業アドバイザーのモデル比較（Opus 4.8 / Sonnet 5.5 low・medium / Opus 5.5 low）",
+  "description": "士業アドバイザーのモデル比較（Opus 4.8 / Sonnet 5.5 low・medium / Opus 5.5 low / Opus 5.6 low・medium）",
   "dependencies": {
     "@anthropic-ai/sdk": "^0.129.0"
   }

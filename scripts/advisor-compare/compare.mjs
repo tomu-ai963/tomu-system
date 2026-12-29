@@ -1,16 +1,16 @@
 // 士業アドバイザーのモデル比較スクリプト
 //
 // 本番と同じ systemプロンプト・max_tokens（worker/routes/advisor.js から読み込み）で、
-// 各質問を4つの設定に投げ、回答をブラインド（A〜D）で並べた Markdown を出力する。
+// 各質問を複数の設定に投げ、回答をブラインド（A, B, C…）で並べた Markdown を出力する。
 //
 // 使い方:
 //   cd scripts/advisor-compare && npm install
 //   node compare.mjs --dry-run          # API を呼ばずに計画と最悪コストだけ表示
-//   node compare.mjs                    # 実行（ANTHROPIC_API_KEY を環境変数で渡す）
+//   node --env-file=.dev.vars compare.mjs   # 実行（.dev.vars に ANTHROPIC_API_KEY。gitignore 済み）
 //   node compare.mjs --budget 1.5       # 予算上限を変更（既定 $1.80）
 //
 // 安全策:
-//   - 各呼び出しの前に「使用済み + その呼び出しの最悪コスト」が予算を超えるなら中止する
+//   - 1問ごとに全設定を同時に呼ぶ。その前に「使用済み + その問の最悪コスト」が予算を超えるなら中止する
 //   - 自動リトライなし（maxRetries: 0）。失敗は結果に記録して次へ進む
 //   - 本番と条件を揃えるため refusal 時のフォールバックは付けない（refusal は結果に記録）
 
@@ -29,6 +29,8 @@ const CONFIGS = [
   { id: "sonnet-5-5-low", model: "claude-sonnet-5-5", extra: { output_config: { effort: "low" } } },
   { id: "sonnet-5-5-medium", model: "claude-sonnet-5-5", extra: { output_config: { effort: "medium" } } },
   { id: "opus-5-5-low", model: "claude-opus-5-5", extra: { output_config: { effort: "low" } } },
+  { id: "opus-5-6-low", model: "claude-opus-5-6", extra: { output_config: { effort: "low" } } },
+  { id: "opus-5-6-medium", model: "claude-opus-5-6", extra: { output_config: { effort: "medium" } } },
 ];
 
 // USD / 100万トークン（入力, 出力）。キャッシュ書き込みは入力の1.25倍、読み込みは0.1倍
@@ -36,6 +38,7 @@ const PRICES = {
   "claude-opus-4-8": { input: 5, output: 25 },
   "claude-sonnet-5-5": { input: 2, output: 10 },
   "claude-opus-5-5": { input: 4, output: 20 },
+  "claude-opus-5-6": { input: 4, output: 20 },
 };
 
 // 事前見積もり用。日本語は1文字あたり概ね1トークン前後なので、1.5倍で安全側に見積もる
@@ -102,9 +105,9 @@ function writeReports(results) {
   fs.mkdirSync(OUT_DIR, { recursive: true });
   fs.writeFileSync(path.join(OUT_DIR, "raw.json"), JSON.stringify(results, null, 2));
 
-  const labels = ["A", "B", "C", "D"];
+  const labels = ["A", "B", "C", "D", "E", "F"];
   let answers = "# 士業アドバイザー モデル比較（ブラインド）\n\n"
-    + "各質問の回答 A〜D がどのモデルかは key.md に記載。先に answers.md だけ読んで評価してください。\n\n";
+    + "各質問の回答がどのモデルかは key.md に記載。先に answers.md だけ読んで評価してください。\n\n";
   let key = "# 対応表と実測値\n\n";
   const totals = {};
 
@@ -167,20 +170,20 @@ async function main() {
   const client = new Anthropic({ maxRetries: 0 });
   const results = { startedAt: new Date().toISOString(), budget: args.budget, maxTokens, spent: 0, stoppedEarly: false, questions: [] };
 
-  outer:
   for (const [qi, q] of questions.entries()) {
     const system = apps[q.advisor][q.mode];
     const entry = { ...q, runs: [] };
     results.questions.push(entry);
 
-    for (const c of shuffled(configs)) {
-      const worst = worstCaseCost(c.model, system, q.question, maxTokens[q.mode]);
-      if (results.spent + worst > args.budget) {
-        console.log(`予算上限に達するため中止（使用済み $${results.spent.toFixed(4)} + 最悪 $${worst.toFixed(4)} > $${args.budget}）`);
-        results.stoppedEarly = true;
-        break outer;
-      }
+    const worst = configs.reduce((sum, c) => sum + worstCaseCost(c.model, system, q.question, maxTokens[q.mode]), 0);
+    if (results.spent + worst > args.budget) {
+      console.log(`予算上限に達するため中止（使用済み $${results.spent.toFixed(4)} + 最悪 $${worst.toFixed(4)} > $${args.budget}）`);
+      results.stoppedEarly = true;
+      results.questions.pop();
+      break;
+    }
 
+    entry.runs = await Promise.all(shuffled(configs).map(async (c) => {
       const started = Date.now();
       const run = { config: c.id, model: c.model };
       try {
@@ -191,7 +194,6 @@ async function main() {
           messages: [{ role: "user", content: q.question }],
           ...c.extra,
         });
-        run.seconds = Number(((Date.now() - started) / 1000).toFixed(1));
         run.stop_reason = response.stop_reason;
         if (response.stop_reason === "refusal") run.stop_details = response.stop_details;
         run.usage = response.usage;
@@ -199,13 +201,13 @@ async function main() {
         run.text = extractText(response);
         results.spent += run.cost;
       } catch (err) {
-        run.seconds = Number(((Date.now() - started) / 1000).toFixed(1));
         run.error = err instanceof Anthropic.APIError ? `${err.status ?? "network"} ${err.message}` : String(err);
       }
-      entry.runs.push(run);
+      run.seconds = Number(((Date.now() - started) / 1000).toFixed(1));
       console.log(`Q${qi + 1} ${c.id}: ${run.error ? "ERROR " + run.error : `${run.stop_reason} ${run.usage.output_tokens}tok ${run.seconds}s $${run.cost.toFixed(4)}`}  (累計 $${results.spent.toFixed(4)})`);
-      writeReports(results); // 途中で止まっても結果が残るよう毎回書き出す
-    }
+      return run;
+    }));
+    writeReports(results); // 途中で止まっても結果が残るよう毎回書き出す
   }
 
   results.finishedAt = new Date().toISOString();
