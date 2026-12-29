@@ -1,3 +1,5 @@
+import { getPinSessionEmail } from "./pin-auth.js";
+
 var AUTH_RATE_LIMITS = { magic: 5, magicip: 20, oauthreg: 10, oauthauth: 20 };
 
 function rateBucket() {
@@ -25,11 +27,17 @@ export function getBearer(request) {
   return m ? m[1].trim() : null;
 }
 
+// PIN ログインで発行したセッション（D1）は wsb_ で始まる。それ以外はログインリンクのセッション（KV）
+export function isPinSession(sessionId) {
+  return /^wsb_/.test(sessionId || "");
+}
+
 // Bearerセッション → 認証済みメール（小文字）。無効なら null。
 export async function getSessionEmail(request, env) {
   var sessionId = getBearer(request);
   if (!sessionId) return null;
   try {
+    if (isPinSession(sessionId)) return await getPinSessionEmail(request, env);
     var raw = await env.SUBSCRIPTIONS.get("session:" + sessionId);
     if (!raw) return null;
     var session = JSON.parse(raw);

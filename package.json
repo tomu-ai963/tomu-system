@@ -1,0 +1,12 @@
+{
+  "name": "tomu-system",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test \"tests/worker/*.test.mjs\""
+  },
+  "dependencies": {
+    "@tomu-ai/workers-auth": "github:tomu-ai963/workers-auth#v1.1.0",
+    "hono": "^4.13.19"
+  }
+}

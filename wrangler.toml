@@ -14,3 +14,13 @@ service = "tomu-mystic-worker"
 [[r2_buckets]]
 binding = "VISION_R2"
 bucket_name = "tomu-vision-board"
+
+# PIN ログイン（worker/lib/pin-auth.js）。secret の DEVICE_AUTH_SECRET も要る
+[[d1_databases]]
+binding = "AUTH_DB"
+database_name = "tomu-system-auth"
+database_id = "REPLACE_WITH_D1_DATABASE_ID"
+migrations_dir = "migrations"
+
+[triggers]
+crons = ["0 19 * * *"] # 毎日 JST 4:00

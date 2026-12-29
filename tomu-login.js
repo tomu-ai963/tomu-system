@@ -1,12 +1,12 @@
 /**
- * tomu-login.js — とむSYSTEM 共通認証モジュール v2.0（マジックリンク方式）
+ * tomu-login.js — とむSYSTEM 共通認証モジュール v3.0（PIN方式）
  * 使い方: <script src="../tomu-login.js"></script> を</body>直前に追加
  * Standardアプリは直前に <script>window.TOMU_REQUIRED_PLAN = 'standard';</script> を追加
  * 各アプリのfetch呼び出しでemailを渡すには TomuAuth.getEmail() を使う
  * プラン取得: TomuAuth.getPlan() → "light" | "standard" | "full" | null
  *
- * 認証: メールに届くワンタイムリンク → Worker がセッションIDを発行し
- * #tomu_sid=... で元ページへリダイレクト。セッションIDは localStorage に保持し、
+ * 認証: はじめての端末はメールの6桁コードで確認し、PIN を決める。次からはその端末と PIN だけで入れる。
+ * セッションID（12時間）と端末のトークンは localStorage に保持し、
  * 下の fetch インターセプタが Worker 宛リクエストへ Authorization: Bearer を自動付与する。
  * （各アプリが送る X-Customer-Email / body.email は Worker 側で無視される）
  */
@@ -16,9 +16,10 @@
   const STORAGE_KEY = 'tomu_email';
   const PLAN_KEY = 'tomu_plan';
   const SID_KEY = 'tomu_sid';
+  const DEVICE_KEY = 'tomu_device'; // {"token","email","pin"} — この端末の登録。ログアウトしても残す
   const REQUIRED_PLAN = window.TOMU_REQUIRED_PLAN || 'light';
 
-  // /api/auth/verify からのリダイレクト着地：#tomu_sid=... を取り込んでURLから消す
+  // 旧ログインリンク（/api/auth/verify）からのリダイレクト着地：#tomu_sid=... を取り込んでURLから消す
   (function captureSession() {
     const m = location.hash.match(/[#&]tomu_sid=([^&]+)/);
     if (!m) return;
@@ -31,7 +32,8 @@
   // 既存アプリ（59本）のfetch呼び出しを書き換えずに認証を通すための共通レイヤー。
   const WORKER_ORIGIN = new URL(WORKER_URL).origin;
   const _origFetch = window.fetch.bind(window);
-  window.fetch = function (input, init) {
+  window.fetch = async function (input, init) {
+    let sentSid = null;
     try {
       const url = typeof input === 'string' ? input
         : (input instanceof URL ? input.href : (input && input.url) || '');
@@ -42,11 +44,18 @@
             (init && init.headers) || (input instanceof Request ? input.headers : undefined)
           );
           if (!headers.has('Authorization')) headers.set('Authorization', 'Bearer ' + sid);
+          if (url.indexOf('/api/auth/') === -1) sentSid = sid;
           init = Object.assign({}, init, { headers });
         }
       }
     } catch (e) { /* 付与に失敗した場合は素のfetchで続行 */ }
-    return _origFetch(input, init);
+    const res = await _origFetch(input, init);
+    // 使っている途中でログインの期限が切れたら、画面はそのままで PIN を聞き直す
+    if (sentSid && res.status === 401) {
+      const data = await res.clone().json().catch(() => null);
+      if (data && data.error === 'login_required') TomuAuth._onSessionExpired(sentSid);
+    }
+    return res;
   };
 
   const PLAN_RANK = { light: 1, standard: 2, full: 3 };
@@ -83,6 +92,7 @@
       align-items: center;
       justify-content: center;
       padding: 24px;
+      overflow-y: auto;
     }
     #tomu-auth-overlay.active { display: flex; }
 
@@ -93,6 +103,8 @@
       padding: 48px 40px 40px;
       width: 100%;
       max-width: 420px;
+      margin: auto; /* 画面より高いときも上端まで届く */
+      box-sizing: border-box;
       position: relative;
       box-shadow: 0 32px 80px rgba(26,22,18,0.18);
       animation: tomuModalIn 0.3s cubic-bezier(0.16,1,0.3,1);
@@ -136,21 +148,47 @@
       color: #8a7e72;
       margin-bottom: 8px;
     }
-    #tomu-auth-modal input[type="email"] {
+    #tomu-auth-modal [hidden] { display: none !important; }
+    #tomu-modal-title, #tomu-modal-sub { overflow-wrap: anywhere; white-space: pre-line; }
+    #tomu-auth-form { margin: 0; padding: 0; }
+    #tomu-auth-modal .tomu-field + .tomu-field { margin-top: 16px; }
+    #tomu-auth-modal .tomu-field input.tomu-digits {
+      font-size: 1.25rem;
+      letter-spacing: 0.3em;
+      text-align: center;
+    }
+    #tomu-auth-links { margin-top: 12px; text-align: center; }
+    #tomu-auth-links button {
+      display: block;
+      width: 100%;
+      min-height: 44px;
+      margin: 0;
+      padding: 0 8px;
+      background: none;
+      border: none;
+      font-family: 'Noto Sans JP', sans-serif;
+      font-size: 13px;
+      letter-spacing: normal;
+      color: #6b6055;
+      text-decoration: underline;
+      cursor: pointer;
+    }
+    #tomu-auth-links button:disabled { opacity: 0.6; text-decoration: none; cursor: default; }
+    #tomu-auth-modal .tomu-field input {
       width: 100%;
       padding: 14px 16px;
       border: 1px solid #ddd5c8;
       border-radius: 12px;
       background: #fff;
       font-family: 'Noto Sans JP', sans-serif;
-      font-size: 0.88rem;
+      font-size: 16px; /* 16px 未満だと iPhone が入力時に拡大する */
       font-weight: 300;
       color: #1a1612;
       outline: none;
       transition: border-color .2s;
       box-sizing: border-box;
     }
-    #tomu-auth-modal input[type="email"]:focus { border-color: #b87333; }
+    #tomu-auth-modal .tomu-field input:focus { border-color: #b87333; }
 
     #tomu-auth-btn {
       width: 100%;
@@ -429,17 +467,44 @@
   const overlay = document.createElement('div');
   overlay.id = 'tomu-auth-overlay';
   overlay.innerHTML = `
-    <div id="tomu-auth-modal">
+    <div id="tomu-auth-modal" role="dialog" aria-modal="true" aria-labelledby="tomu-modal-title">
       <div class="tomu-modal-logo">とむ<span>SYSTEM</span></div>
-      <h2 id="tomu-modal-title">メールアドレスで<br>ログイン</h2>
-      <p class="tomu-modal-sub" id="tomu-modal-sub">ご登録のメールアドレスを入力してください。<br>ログイン用のリンクをメールでお送りします。</p>
-      <label for="tomu-email-input">メールアドレス</label>
-      <input type="email" id="tomu-email-input" placeholder="you@example.com" autocomplete="email" />
-      <button id="tomu-auth-btn">
-        <span class="tomu-btn-text">ログインリンクを送信</span>
-        <span class="tomu-btn-loading"><span></span><span></span><span></span></span>
-      </button>
-      <div id="tomu-auth-error"></div>
+      <h2 id="tomu-modal-title"></h2>
+      <p class="tomu-modal-sub" id="tomu-modal-sub"></p>
+      <form id="tomu-auth-form" novalidate>
+        <div class="tomu-field" data-step="email">
+          <label for="tomu-email-input">メールアドレス</label>
+          <input type="email" id="tomu-email-input" placeholder="you@example.com" autocomplete="email" />
+        </div>
+        <div class="tomu-field" data-step="code" hidden>
+          <label for="tomu-code-input">6桁のコード</label>
+          <input type="text" id="tomu-code-input" class="tomu-digits" inputmode="numeric" autocomplete="one-time-code" />
+        </div>
+        <div class="tomu-field" data-step="pin" hidden>
+          <label for="tomu-pin-input">PIN（6桁の数字）</label>
+          <input type="password" id="tomu-pin-input" class="tomu-digits" inputmode="numeric" autocomplete="current-password" />
+        </div>
+        <div class="tomu-field" data-step="setpin" hidden>
+          <label for="tomu-newpin-input">新しいPIN（6桁の数字）</label>
+          <input type="password" id="tomu-newpin-input" class="tomu-digits" inputmode="numeric" autocomplete="new-password" />
+        </div>
+        <div class="tomu-field" data-step="setpin" hidden>
+          <label for="tomu-newpin2-input">もう一度入力</label>
+          <input type="password" id="tomu-newpin2-input" class="tomu-digits" inputmode="numeric" autocomplete="new-password" />
+        </div>
+        <button type="submit" id="tomu-auth-btn">
+          <span class="tomu-btn-text"></span>
+          <span class="tomu-btn-loading"><span></span><span></span><span></span></span>
+        </button>
+      </form>
+      <div id="tomu-auth-error" role="alert"></div>
+      <div id="tomu-auth-links">
+        <button type="button" id="tomu-link-resend" data-step="code">コードを再送信</button>
+        <button type="button" id="tomu-link-back" data-step="code">メールアドレスを変える</button>
+        <button type="button" id="tomu-link-forgot" data-step="pin">PINを忘れた</button>
+        <button type="button" id="tomu-link-switch" data-step="pin">別のメールアドレスを使う</button>
+        <button type="button" id="tomu-link-skip" data-step="setpin"></button>
+      </div>
       <div id="tomu-pricing-panel">
         <p class="tomu-pricing-title">プランを選んで始める</p>
         <div id="tomu-plan-buttons"></div>
@@ -475,6 +540,7 @@
           <li>夢日記</li>
           <li>ビジョンボードの文章と画像</li>
           <li>この端末に保存した読書記録</li>
+          <li>ログイン用のPINと、登録した端末</li>
         </ul>
         <p>掲示板の投稿は本文を残し、投稿者名を「退会したユーザー」に変えます。</p>
         <p id="tomu-delete-plan-note">プランの契約と支払いは続きます。解約は別にお手続きください。</p>
@@ -534,6 +600,7 @@
   const TomuAuth = {
     _email: null,
     _plan: null,
+    _activeEmail: null, // この画面を使えている人（途中で期限が切れたら、同じ人が入り直すまで画面を残す）
 
     getEmail() { return this._email || localStorage.getItem(STORAGE_KEY) || null; },
     getPlan()  { return this._plan  || localStorage.getItem(PLAN_KEY)    || null; },
@@ -549,14 +616,36 @@
       localStorage.removeItem(SID_KEY);
     },
 
-    // マジックリンクの送信をリクエスト（メール内リンク → /api/auth/verify → このページに戻る）
-    async _requestLink(email) {
-      const res = await fetch(WORKER_URL + 'api/auth/request-link', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, redirect: location.href }),
+    _getDevice() {
+      try {
+        const d = JSON.parse(localStorage.getItem(DEVICE_KEY));
+        return d && d.token && d.email ? d : null;
+      } catch (e) { return null; }
+    },
+    _setDevice(d) { localStorage.setItem(DEVICE_KEY, JSON.stringify(d)); },
+
+    // PIN・コードの送信先（Worker の /api/auth/device/*）
+    async _deviceApi(path, body) {
+      const headers = { 'Content-Type': 'application/json' };
+      const device = this._getDevice();
+      if (device) headers['X-Device-Token'] = device.token;
+      const res = await fetch(WORKER_URL + 'api/auth/device/' + path, {
+        method: 'POST', headers, body: JSON.stringify(body || {}),
       });
-      return res.status;
+      return { status: res.status, data: (await res.json().catch(() => null)) || {} };
+    },
+
+    // メールを先に書く（ほかのタブは SID の変化を見て、同じ人かどうかをメールで判断する）
+    _setSession(email, sid) {
+      this._setEmail(email);
+      localStorage.setItem(SID_KEY, sid);
+    },
+
+    _onSessionExpired(sid) {
+      if (localStorage.getItem(SID_KEY) === sid) localStorage.removeItem(SID_KEY);
+      if (this.getSessionId() || overlay.classList.contains('active')) return;
+      this.showOverlay();
+      showAuthError('ログインの期限が切れました。もう一度ログインしてください。');
     },
 
     // Bearerセッションでログイン状態とプランを取得（未ログイン・失効なら null）
@@ -569,9 +658,15 @@
     },
 
     showOverlay() {
+      // 未ログインで開くときは、この端末に PIN があれば PIN から始める
+      if (!this.getSessionId() && !overlay.classList.contains('active')) {
+        const device = this._getDevice();
+        resetAuthUi();
+        setStep(device && device.pin ? 'pin' : 'email');
+      }
       overlay.classList.add('active');
       document.body.classList.add('tomu-locked');
-      setTimeout(() => document.getElementById('tomu-email-input')?.focus(), 100);
+      setTimeout(focusStep, 100);
     },
 
     hideOverlay() {
@@ -595,6 +690,7 @@
         fetch(WORKER_URL + 'api/auth/logout', { method: 'POST' }).catch(() => {});
       }
       this._clear();
+      this._activeEmail = null;
       setBadgeMenuOpen(false);
       badge.classList.remove('active');
       const navLogout = document.getElementById('tomu-nav-logout');
@@ -614,6 +710,7 @@
           else { this._plan = null; localStorage.removeItem(PLAN_KEY); }
 
           if (me.plan && planMeetsRequirement(me.plan, REQUIRED_PLAN)) {
+            this._activeEmail = me.email;
             this.showBadge(me.email, me.plan);
             document.dispatchEvent(new CustomEvent('tomu:unlocked', { detail: { email: me.email, plan: me.plan } }));
             return;
@@ -621,6 +718,7 @@
           // ログイン済みだが未課金 or プラン不足 → TOMU_NO_GATE 時はオーバーレイを出さない
           // （ログアウトやデータ削除は解約後も要るので、メニューは出す）
           if (window.TOMU_NO_GATE) {
+            this._activeEmail = me.email;
             this.showBadge(me.email, me.plan);
           } else {
             document.getElementById('tomu-overlay-delete').hidden = false;
@@ -664,96 +762,218 @@
   // ============================================================
   // イベントハンドラ
   // ============================================================
+  const $ = (id) => document.getElementById(id);
   let resendTimer = null;
+  let step = 'email';       // email → code →（PIN がなければ setpin）/ 登録済みの端末は pin
+  let loginEmail = '';      // コードを送ったアドレス
+  let resetPin = false;     // メールで確認したあと、PIN を決め直してもらう
+  let busy = false;
 
-  function setAuthBtnText(text) {
-    const t = document.querySelector('#tomu-auth-btn .tomu-btn-text');
-    if (t) t.textContent = text;
+  const STEPS = {
+    email:  { title: 'メールアドレスで\nログイン', button: '確認コードを送信', focus: 'tomu-email-input',
+              sub: () => 'ご登録のメールアドレスを入力してください。\n6桁の確認コードをメールでお送りします。' },
+    code:   { title: 'コードを入力', button: '確認する', focus: 'tomu-code-input',
+              sub: () => loginEmail + ' 宛に6桁のコードを送りました。（有効期限10分）' },
+    setpin: { title: 'PINを決める', button: 'このPINにする', focus: 'tomu-newpin-input',
+              sub: () => '次からは、この端末ではPINだけでログインできます。' },
+    pin:    { title: 'PINでログイン', button: 'ログイン', focus: 'tomu-pin-input',
+              sub: () => (TomuAuth._getDevice() || {}).email || '' },
+  };
+
+  function setStep(next) {
+    step = next;
+    $('tomu-modal-title').textContent = STEPS[step].title;
+    $('tomu-modal-sub').textContent = STEPS[step].sub();
+    document.querySelector('#tomu-auth-btn .tomu-btn-text').textContent = STEPS[step].button;
+    document.querySelectorAll('#tomu-auth-modal [data-step]').forEach((el) => { el.hidden = el.dataset.step !== step; });
+    ['code', 'pin', 'newpin', 'newpin2'].forEach((n) => { $('tomu-' + n + '-input').value = ''; });
+    $('tomu-pricing-panel').classList.remove('visible');
+    hideAuthError();
+    focusStep();
   }
 
-  function startResendCooldown(btn, seconds) {
-    let left = seconds;
-    btn.disabled = true;
-    setAuthBtnText('再送信（' + left + '秒後）');
-    clearInterval(resendTimer);
-    resendTimer = setInterval(() => {
-      left--;
-      if (left <= 0) {
-        clearInterval(resendTimer);
-        btn.disabled = false;
-        setAuthBtnText('再送信');
-      } else {
-        setAuthBtnText('再送信（' + left + '秒後）');
-      }
-    }, 1000);
+  function focusStep() {
+    if (overlay.classList.contains('active')) $(STEPS[step].focus).focus();
   }
+
+  function showAuthError(text) {
+    $('tomu-auth-error').textContent = text;
+    $('tomu-auth-error').classList.add('visible');
+  }
+  function hideAuthError() { $('tomu-auth-error').classList.remove('visible'); }
 
   function resetAuthUi() {
     clearInterval(resendTimer);
-    const btn = document.getElementById('tomu-auth-btn');
-    btn.disabled = false;
-    btn.classList.remove('loading');
-    setAuthBtnText('ログインリンクを送信');
-    document.getElementById('tomu-modal-title').textContent = 'メールアドレスでログイン';
-    document.getElementById('tomu-modal-sub').textContent =
-      'ご登録のメールアドレスを入力してください。ログイン用のリンクをメールでお送りします。';
-    document.getElementById('tomu-pricing-panel').classList.remove('visible');
-    document.getElementById('tomu-overlay-delete').hidden = true;
-    document.getElementById('tomu-auth-error').classList.remove('visible');
-    document.getElementById('tomu-email-input').value = '';
+    resetPin = false;
+    $('tomu-overlay-delete').hidden = true;
+    $('tomu-email-input').value = '';
+    setStep('email');
   }
 
-  document.getElementById('tomu-auth-btn').addEventListener('click', async () => {
-    const emailInput = document.getElementById('tomu-email-input');
-    const btn = document.getElementById('tomu-auth-btn');
-    const errorEl = document.getElementById('tomu-auth-error');
-    const pricingPanel = document.getElementById('tomu-pricing-panel');
-    const email = emailInput.value.trim().toLowerCase();
+  // メールでの確認に切り替える（PIN を忘れた・3回間違えた・端末の登録が切れた）
+  function verifyByEmail(message) {
+    const device = TomuAuth._getDevice();
+    resetPin = true;
+    $('tomu-email-input').value = (device && device.email) || loginEmail;
+    setStep('email');
+    if (message) showAuthError(message);
+  }
 
-    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      errorEl.textContent = 'メールアドレスを正しく入力してください。';
-      errorEl.classList.add('visible');
+  function startResendCooldown(seconds) {
+    const btn = $('tomu-link-resend');
+    let left = seconds;
+    const draw = () => {
+      btn.disabled = left > 0;
+      btn.textContent = left > 0 ? 'コードを再送信（' + left + '秒後）' : 'コードを再送信';
+      if (left-- <= 0) clearInterval(resendTimer);
+    };
+    clearInterval(resendTimer);
+    resendTimer = setInterval(draw, 1000);
+    draw();
+  }
+
+  function waitText(sec) {
+    if (!sec) return 'しばらく';
+    if (sec < 60) return sec + '秒ほど';
+    if (sec < 3600) return Math.ceil(sec / 60) + '分ほど';
+    return Math.ceil(sec / 3600) + '時間ほど';
+  }
+
+  function errorText({ status, data }) {
+    if (status === 429) return '回数の上限に達しました。' + waitText(data.retryAfterSec) + 'おいてお試しください。';
+    switch (data.error) {
+      case 'invalid_request': return '入力内容を確認してください。';
+      case 'invalid_code': return 'コードが違うか、有効期限が切れています。';
+      case 'invalid_pin': return 'PINが違います。あと' + data.attemptsRemaining + '回間違えると、メールでの確認が必要になります。';
+      case 'weak_pin': return '推測されやすいPINです。連番やぞろ目などを避けて、別の数字にしてください。';
+      case 'send_failed': return 'メールを送信できませんでした。1分ほどおいてもう一度お試しください。';
+      default: return '処理できませんでした。しばらくしてからもう一度お試しください。';
+    }
+  }
+
+  // 全角で入力された数字と空白もそのまま受け付ける
+  const digits = (id) => $(id).value.normalize('NFKC').replace(/\s/g, '');
+
+  // ログイン完了。使っている途中だった人は、入力中の内容を残すため再読み込みしない
+  function finishLogin() {
+    if (TomuAuth._activeEmail && TomuAuth._activeEmail === TomuAuth.getEmail()) {
+      resetAuthUi();
+      TomuAuth.hideOverlay();
       return;
     }
+    location.reload();
+  }
 
+  async function sendCode() {
+    const email = $('tomu-email-input').value.trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      showAuthError('メールアドレスを正しく入力してください。');
+      return;
+    }
+    const r = await TomuAuth._deviceApi('email/start', { email });
+    if (r.status !== 200) { showAuthError(errorText(r)); return; }
+    loginEmail = email;
+    setStep('code');
+    startResendCooldown(60);
+  }
+
+  async function verifyCode() {
+    const code = digits('tomu-code-input');
+    if (!/^\d{6}$/.test(code)) { showAuthError('6桁の数字を入力してください。'); return; }
+    const r = await TomuAuth._deviceApi('email/verify', { email: loginEmail, code });
+    if (r.status !== 200) { showAuthError(errorText(r)); return; }
+    const known = TomuAuth._getDevice();
+    // 登録済みの端末のときは、トークンは返ってこない（今のものを使い続ける）
+    const token = r.data.deviceToken || (known && known.token);
+    TomuAuth._setDevice({ token, email: loginEmail, pin: r.data.pinSet });
+    TomuAuth._setSession(loginEmail, r.data.sessionToken);
+    if (r.data.pinSet && !resetPin) { finishLogin(); return; }
+    $('tomu-link-skip').textContent = r.data.pinSet ? '今のPINを使い続ける' : 'あとで決める（次回もメールで確認）';
+    setStep('setpin');
+  }
+
+  async function savePin() {
+    const pin = digits('tomu-newpin-input');
+    if (!/^\d{6}$/.test(pin)) { showAuthError('PINは6桁の数字にしてください。'); return; }
+    if (pin !== digits('tomu-newpin2-input')) { showAuthError('2回の入力が一致しません。'); return; }
+    const r = await TomuAuth._deviceApi('pin', { pin });
+    if (r.status === 401) { verifyByEmail('確認から時間がたちました。もう一度メールで確認してください。'); return; }
+    if (r.status !== 200) { showAuthError(errorText(r)); return; }
+    TomuAuth._setDevice({ ...TomuAuth._getDevice(), pin: true });
+    // PIN を変えると全端末がログアウトになるので、この端末は新しい PIN で入り直す
+    if (r.data.signedOut) await loginWithPin(pin);
+    else finishLogin();
+  }
+
+  async function loginWithPin(pin) {
+    const r = await TomuAuth._deviceApi('pin/login', { pin });
+    if (r.status === 200) {
+      TomuAuth._setSession(r.data.user.id, r.data.sessionToken);
+      finishLogin();
+    } else if (r.data.error === 'email_verification_required') {
+      verifyByEmail('この端末のPINは今使えません。メールで確認してください。');
+    } else {
+      if (step !== 'pin') setStep('pin');
+      $('tomu-pin-input').value = '';
+      showAuthError(errorText(r));
+      focusStep();
+    }
+  }
+
+  async function submitPin() {
+    const pin = digits('tomu-pin-input');
+    if (!/^\d{6}$/.test(pin)) { showAuthError('PINは6桁の数字です。'); return; }
+    await loginWithPin(pin);
+  }
+
+  async function runAuth(action) {
+    if (busy) return;
+    const btn = $('tomu-auth-btn');
+    busy = true;
     btn.classList.add('loading');
     btn.disabled = true;
-    errorEl.classList.remove('visible');
-    pricingPanel.classList.remove('visible');
-
+    hideAuthError();
     try {
-      const status = await TomuAuth._requestLink(email);
-
-      if (status === 200) {
-        document.getElementById('tomu-modal-title').textContent = 'メールを送信しました';
-        document.getElementById('tomu-modal-sub').textContent =
-          email + ' 宛にログインリンクを送りました。メール内のリンクを開くと、このページに戻ってログインが完了します。（有効期限15分）';
-        btn.classList.remove('loading');
-        startResendCooldown(btn, 60);
-        return;
-      }
-      if (status === 429) {
-        errorEl.textContent = '送信回数の上限に達しました。しばらく時間をおいてお試しください。';
-      } else {
-        errorEl.textContent = 'メールを送信できませんでした。しばらくしてからもう一度お試しください。';
-      }
-      errorEl.classList.add('visible');
+      await action();
     } catch (e) {
-      errorEl.textContent = 'ネットワークエラーが発生しました。接続を確認してください。';
-      errorEl.classList.add('visible');
+      showAuthError('通信できませんでした。接続を確認して、もう一度お試しください。');
     }
+    busy = false;
     btn.classList.remove('loading');
     btn.disabled = false;
-  });
+  }
 
-  // 別タブでマジックリンクを開いた場合、このタブも自動でログイン状態を反映する
+  $('tomu-auth-form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    runAuth({ email: sendCode, code: verifyCode, setpin: savePin, pin: submitPin }[step]);
+  });
+  $('tomu-link-resend').addEventListener('click', () => runAuth(async () => {
+    const r = await TomuAuth._deviceApi('email/start', { email: loginEmail });
+    if (r.status !== 200) { showAuthError(errorText(r)); return; }
+    startResendCooldown(60);
+  }));
+  $('tomu-link-back').addEventListener('click', () => { if (!busy) setStep('email'); });
+  $('tomu-link-forgot').addEventListener('click', () => { if (!busy) verifyByEmail(); });
+  $('tomu-link-skip').addEventListener('click', () => { if (!busy) finishLogin(); });
+  $('tomu-link-switch').addEventListener('click', () => runAuth(async () => {
+    // この端末の登録を取り消してから、別のアドレスで始める
+    const r = await TomuAuth._deviceApi('device/forget');
+    if (r.status !== 200) { showAuthError(errorText(r)); return; }
+    localStorage.removeItem(DEVICE_KEY);
+    resetAuthUi();
+  }));
+
+  // 別のタブでログインしたら、このタブにも反映する。同じ人が使っている途中なら再読み込みしない
   window.addEventListener('storage', (e) => {
-    if (e.key === SID_KEY && e.newValue) location.reload();
+    if (e.key !== SID_KEY || !e.newValue) return;
+    if (TomuAuth._activeEmail && TomuAuth._activeEmail === localStorage.getItem(STORAGE_KEY)) {
+      if (overlay.classList.contains('active')) finishLogin();
+    } else {
+      location.reload();
+    }
   });
 
-  document.getElementById('tomu-email-input').addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') document.getElementById('tomu-auth-btn').click();
-  });
+  setStep('email');
 
   badge.addEventListener('click', (e) => {
     if (e.target.closest('#tomu-badge-btn')) {
@@ -822,7 +1042,7 @@
       return;
     }
     TomuAuth._clear();
-    try { localStorage.removeItem('book_log_history'); } catch (e) { /* ignore */ }
+    try { localStorage.removeItem(DEVICE_KEY); localStorage.removeItem('book_log_history'); } catch (e) { /* ignore */ }
     deleteState = 'done';
     del('title').textContent = '削除しました';
     del('body').textContent = '保存したデータを削除し、ログアウトしました。';

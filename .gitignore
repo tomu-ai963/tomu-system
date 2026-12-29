@@ -8,3 +8,5 @@ tokushoho.html
 *.bak
 scripts/advisor-compare/node_modules/
 scripts/advisor-compare/results*/
+node_modules/
+OPS.local.md

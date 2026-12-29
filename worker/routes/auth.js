@@ -1,8 +1,45 @@
+import { Hono } from "hono";
 import { ALLOWED_ORIGINS, jsonRes, htmlRes, escapeHtml } from "../lib/http.js";
 import { isAdmin } from "../lib/plan.js";
-import { checkAuthRateLimit, getBearer, getSessionEmail } from "../lib/session.js";
+import { buildDeviceAuth, revokePinSession } from "../lib/pin-auth.js";
+import { checkAuthRateLimit, getBearer, getSessionEmail, isPinSession } from "../lib/session.js";
 
-// ===== 認証 — マジックリンク + Bearerセッション（tomu-mystic方式） =====
+// ===== 認証 — PIN + 登録済みの端末（/api/auth/device/*） =====
+//   はじめての端末: メールの6桁コード → 端末を登録 → PIN を決める
+//   登録済みの端末: PIN だけ。3回続けて間違えると、メールコードが通るまで PIN は使えない
+// 仕組みは @tomu-ai/workers-auth の device-auth。設定は worker/lib/pin-auth.js。
+export async function handleDeviceAuth(request, env, corsH) {
+  var sendFailed = false;
+  var device;
+  try {
+    if (!env.AUTH_DB || !env.RESEND_API_KEY) throw new Error("AUTH_DB か RESEND_API_KEY が未設定です");
+    device = buildDeviceAuth(env, function (email, code) {
+      return sendMail(env, email, "とむSYSTEM ログインコード", loginCodeEmailHtml(code));
+    }, function (e) {
+      sendFailed = true;
+      console.error("ログインコードを送信できませんでした:", e.message);
+    });
+  } catch (e) {
+    console.error("PIN ログインの設定に問題があります:", e.message);
+    return jsonRes({ error: "auth_not_configured" }, 500, corsH);
+  }
+  var res;
+  try {
+    res = await new Hono().route("/api/auth/device", device.routes())
+      .onError(function (e) { throw e; }).fetch(request, env);
+  } catch (e) {
+    console.error("PIN ログインの処理に失敗しました:", e.message);
+    return jsonRes({ error: "auth_failed" }, 500, corsH);
+  }
+  // SDK は送信の失敗を伝えないので、届かないコードを待たせないようここで知らせる
+  if (sendFailed) return jsonRes({ error: "send_failed" }, 502, corsH);
+  var headers = new Headers(res.headers);
+  Object.keys(corsH).forEach(function (k) { headers.set(k, corsH[k]); });
+  return new Response(res.body, { status: res.status, headers: headers });
+}
+
+// ===== 旧方式 — マジックリンク + Bearerセッション（tomu-mystic方式） =====
+// 画面は PIN 方式に切り替え済み。発行済みのリンクと、古い画面を開いたままの人のために残している。
 // KVキー（SUBSCRIPTIONS を流用）:
 //   auth:link:<uuid> → {"email","redirect"}  TTL 15分・検証時に削除（ワンタイム）
 //   session:<uuid>   → {"email","expiry"}    TTL 30日
@@ -28,7 +65,7 @@ function sanitizeRedirect(raw) {
   return DEFAULT_REDIRECT_URL;
 }
 
-async function sendMagicLinkEmail(env, to, link) {
+async function sendMail(env, to, subject, html) {
   var res = await fetch("https://api.resend.com/emails", {
     method: "POST",
     headers: {
@@ -38,17 +75,29 @@ async function sendMagicLinkEmail(env, to, link) {
     body: JSON.stringify({
       from: "とむSYSTEM <noreply@tomu-ai.dev>",
       to: [to],
-      subject: "とむSYSTEM ログインリンク",
-      html: magicLinkEmailHtml(link),
+      subject: subject,
+      html: html,
     }),
   });
   if (!res.ok) {
-    console.error("マジックリンク送信失敗 (" + to + "): " + (await res.text()));
-    throw new Error("メール送信に失敗しました");
+    // 宛先や応答の本文は記録しない
+    throw new Error("Resend " + res.status);
   }
 }
 
 function magicLinkEmailHtml(link) {
+  return emailHtml(`
+            <p style="margin:0 0 20px;font-size:14px;line-height:1.9;color:#1a1612;">下のボタンから、とむSYSTEMにログインできます。<br/>このリンクの有効期限は15分・1回限り有効です。</p>
+            <a href="${link}" style="display:inline-block;background:#1a1612;color:#f7f3ee;text-decoration:none;font-size:14px;letter-spacing:.08em;padding:14px 32px;border-radius:40px;">ログインする</a>`);
+}
+
+function loginCodeEmailHtml(code) {
+  return emailHtml(`
+            <p style="margin:0 0 20px;font-size:14px;line-height:1.9;color:#1a1612;">とむSYSTEMのログインコードです。<br/>10分間使えます。ほかの人には教えないでください。</p>
+            <p style="margin:0;font-size:32px;font-weight:bold;letter-spacing:.2em;color:#1a1612;">${code}</p>`);
+}
+
+function emailHtml(content) {
   return `<!DOCTYPE html>
 <html lang="ja"><head><meta charset="UTF-8"/></head>
 <body style="margin:0;padding:0;background:#f7f3ee;font-family:'Hiragino Sans','Noto Sans JP',sans-serif;">
@@ -59,9 +108,7 @@ function magicLinkEmailHtml(link) {
           <p style="margin:0;font-size:15px;letter-spacing:.12em;color:#1a1612;">とむ<span style="color:#b87333;">SYSTEM</span></p>
         </td></tr>
         <tr><td style="padding:0 28px 24px;">
-          <div style="background:#ffffff;border:1px solid #ddd5c8;border-radius:14px;padding:28px;text-align:center;">
-            <p style="margin:0 0 20px;font-size:14px;line-height:1.9;color:#1a1612;">下のボタンから、とむSYSTEMにログインできます。<br/>このリンクの有効期限は15分・1回限り有効です。</p>
-            <a href="${link}" style="display:inline-block;background:#1a1612;color:#f7f3ee;text-decoration:none;font-size:14px;letter-spacing:.08em;padding:14px 32px;border-radius:40px;">ログインする</a>
+          <div style="background:#ffffff;border:1px solid #ddd5c8;border-radius:14px;padding:28px;text-align:center;">${content}
             <p style="margin:20px 0 0;font-size:11px;line-height:1.8;color:#8a7e72;">このメールに心当たりがない場合は、破棄してください。</p>
           </div>
         </td></tr>
@@ -115,8 +162,9 @@ export async function handleAuthRequestLink(request, env, corsH) {
   }), { expirationTtl: MAGIC_LINK_TTL_SECONDS });
   var link = new URL(request.url).origin + "/api/auth/verify?token=" + encodeURIComponent(token);
   try {
-    await sendMagicLinkEmail(env, email, link);
+    await sendMail(env, email, "とむSYSTEM ログインリンク", magicLinkEmailHtml(link));
   } catch (e) {
+    console.error("マジックリンクを送信できませんでした:", e.message);
     return jsonRes({ error: "send_failed" }, 502, corsH);
   }
   // 登録有無に関わらず success を返す（メールアドレスの存在を漏らさない）
@@ -162,7 +210,10 @@ export async function handleAuthMe(request, env, corsH) {
 export async function handleAuthLogout(request, env, corsH) {
   var sessionId = getBearer(request);
   if (sessionId) {
-    try { await env.SUBSCRIPTIONS.delete("session:" + sessionId); } catch (e) { /* ignore */ }
+    try {
+      if (isPinSession(sessionId)) await revokePinSession(request, env);
+      else await env.SUBSCRIPTIONS.delete("session:" + sessionId);
+    } catch (e) { /* ignore */ }
   }
   return jsonRes({ success: true }, 200, corsH);
 }

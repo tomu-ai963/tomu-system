@@ -10,7 +10,7 @@ export function getCorsHeaders(origin) {
   return {
     "Access-Control-Allow-Origin": allow,
     "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Customer-Email",
+    "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Customer-Email, X-Device-Token",
     "Vary": "Origin",
   };
 }

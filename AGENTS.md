@@ -64,7 +64,11 @@
 
 ```sh
 git config core.hooksPath .githooks
+npm ci
 ```
+
+`npm ci` は Worker が使うパッケージ（ログイン用の `@tomu-ai/workers-auth` と `hono`）を入れる。
+テストとデプロイの前に必要。
 
 これで pre-commit hook が有効になり、テスト用モック／認証バイパス
 （LOCAL TEST MOCK・`window.TomuAuth = {...}` の差し替え等）の混入を
@@ -94,6 +98,6 @@ commit 時点でブロックする。
 node --test "tests/worker/*.test.mjs"
 ```
 
-- 依存パッケージなし（Node 22.7 以上）。KV と外部への通信は偽物に差し替えるので、本番には触れない。
+- `npm ci` のあとに実行する（Node 22.13 以上）。KV・D1 と外部への通信は偽物に差し替えるので、本番には触れない。
 - 現在の動作を固定するためのテスト。`tomu_system_worker.js` と `worker/` を変更する前と後に実行する。
 - 名前が「現状の動作」で始まるものは、正しい仕様とは限らない。動作を直すときはテストも書き換える。

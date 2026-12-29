@@ -1,4 +1,5 @@
 import { jsonRes } from "../lib/http.js";
+import { deletePinAuthData } from "../lib/pin-auth.js";
 import { getBearer } from "../lib/session.js";
 import { supabaseRequest } from "../lib/supabase.js";
 import { anonymizeBoardPosts } from "./board.js";
@@ -36,6 +37,13 @@ export async function handleAccountDataDelete({ request, env, corsH, authEmail }
   // 失敗があるときはログインを残し、そのまま再試行できるようにする
   if (failed.length) return jsonRes({ error: "partial_failure", failed: failed }, 500, corsH);
 
+  // ログイン情報は最後に消す（先に消すと、失敗したときに再試行できない）
+  try {
+    await deletePinAuthData(email, env);
+  } catch (e) {
+    console.error("account data delete error (login):", e.message);
+    return jsonRes({ error: "partial_failure", failed: ["login"] }, 500, corsH);
+  }
   try { await env.SUBSCRIPTIONS.delete("session:" + getBearer(request)); } catch (e) { /* 期限で消える */ }
   return jsonRes({ success: true }, 200, corsH);
 }

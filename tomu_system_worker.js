@@ -14,9 +14,10 @@
  */
 
 import { getCorsHeaders, OAUTH_CORS, isOauthOrMcpPath, jsonRes, htmlRes } from "./worker/lib/http.js";
+import { cleanUpPinAuth } from "./worker/lib/pin-auth.js";
 import { getSessionEmail } from "./worker/lib/session.js";
 import { handleAdvisor } from "./worker/routes/advisor.js";
-import { handleAuthRequestLink, handleAuthVerify, handleAuthMe, handleAuthLogout } from "./worker/routes/auth.js";
+import { handleDeviceAuth, handleAuthRequestLink, handleAuthVerify, handleAuthMe, handleAuthLogout } from "./worker/routes/auth.js";
 import { handleBoardList, handleBoardDetail, handleBoardDelete, handleBoardCreate, handleBoardReply } from "./worker/routes/board.js";
 import { handleChat, handleLight } from "./worker/routes/chat.js";
 import { handleCoordAi } from "./worker/routes/coord-ai.js";
@@ -39,6 +40,10 @@ export default {
   async fetch(request, env, ctx) {
     return handleRequest(request, env);
   },
+  // 1日1回（wrangler.toml の crons）
+  async scheduled(event, env, ctx) {
+    await cleanUpPinAuth(env);
+  },
 };
 
 async function handleRequest(request, env) {
@@ -50,7 +55,10 @@ async function handleRequest(request, env) {
     return new Response(null, { headers: isOauthOrMcpPath(url.pathname) ? OAUTH_CORS : corsH });
   }
 
-  // ===== 認証（マジックリンク + Bearerセッション） =====
+  // ===== 認証（PIN + 登録済みの端末 / 旧マジックリンク + Bearerセッション） =====
+  if (url.pathname.indexOf("/api/auth/device/") === 0) {
+    return handleDeviceAuth(request, env, corsH);
+  }
   if (url.pathname === "/api/auth/request-link" && request.method === "POST") {
     return handleAuthRequestLink(request, env, corsH);
   }
